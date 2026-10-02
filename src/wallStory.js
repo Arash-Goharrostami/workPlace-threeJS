@@ -33,7 +33,12 @@ const STORY = [
 ];
 
 const SIGNATURE = 'Arash Goharrostami — Full-Stack Developer';
-const DATE = '15 September 2026';
+/**
+ * The version and the day it went up, written in by Vite at build time (`vite.config.js`)
+ * from `package.json` — `npm run deploy` raises the patch number before it builds, so the
+ * wall always says which release it is and when it shipped.
+ */
+const DATE = `v${__APP_VERSION__} · ${__BUILD_DATE__}`;
 
 /** The wall it hangs on. Its outer face is the one pointing -z. */
 const WALL = 'wall1';
