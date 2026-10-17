@@ -14,6 +14,10 @@ import { buildPhonePlayer, glassPanel } from './phonePlayer.js';
  * the lit screen.
  *
  * The wallpaper is the model's own. Run `npm run apple` to (re-)copy the icon art.
+ *
+ * `npm run shrink -- iphone15ProMax 512 75 --size pIJKfZsazmcpEiU_emissive=1024 --coarse`
+ * brings the model to 1.2 MB from a 5.7 MB source: every map at 512 or under, except the
+ * wallpaper, which the camera comes down onto with the resume and is kept at 1024.
  */
 
 /** Where `npm run apple` puts the icons. */

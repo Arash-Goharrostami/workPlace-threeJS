@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { loadGLB } from './gltfLoader.js';
+import { loadGLB, useRenderer } from './gltfLoader.js';
 import { cubeSound } from './cubeSound.js';
 
 /**
@@ -93,6 +93,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
     giveUpNow();
     return inert;
   }
+  useRenderer(renderer);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;

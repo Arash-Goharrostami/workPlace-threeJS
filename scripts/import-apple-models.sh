@@ -9,6 +9,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/scripts/model-name.sh"
 assets="${1:-$HOME/Develop/WorkDesk3D/assets}"
 decoder="$root/node_modules/three/examples/jsm/libs/draco/gltf"
+transcoder="$root/node_modules/three/examples/jsm/libs/basis"
 
 # The pack's `3d-printer` is deliberately absent: the printer now comes from
 # `npm run convert 3D_Printer`, a far more detailed model of the same machine, and
@@ -75,3 +76,9 @@ echo "      public/textures/iphone/ ($(ls "$iphone" | wc -l | tr -d ' ') files)"
 # `dist/` nothing ever fetched.
 cp "$decoder/draco_decoder.wasm" "$decoder/draco_wasm_wrapper.js" "$root/public/draco/"
 echo "      public/draco/ ($(ls "$root/public/draco" | wc -l | tr -d ' ') files)"
+
+# The same for KTX2 textures (`npm run shrink -- <model> --ktx2`): three's Basis
+# transcoder, which `src/gltfLoader.js` only fetches when such a texture turns up.
+mkdir -p "$root/public/basis"
+cp "$transcoder/basis_transcoder.js" "$transcoder/basis_transcoder.wasm" "$root/public/basis/"
+echo "      public/basis/ ($(ls "$root/public/basis" | wc -l | tr -d ' ') files)"

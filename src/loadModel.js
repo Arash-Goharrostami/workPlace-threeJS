@@ -4,6 +4,7 @@ import { replaceChair } from './replaceChair.js';
 import { loadGLB, prefetchGLB } from './gltfLoader.js';
 import { materialsOf } from './materials.js';
 import { darkenScene } from './darkenScene.js';
+import { mergeStatic } from './mergeStatic.js';
 import { extendBackWall } from './extendBackWall.js';
 import { applyWallMaterials } from './wallMaterials.js';
 import { dressSkirting } from './skirting.js';
@@ -96,17 +97,25 @@ const MODEL_URL = 'models/workplace.glb';
  * waits on the network for each one, only on the decode. The URLs are the modules'
  * own constants, so a renamed model still has one place to change. The Rubik's cube
  * is left out (preloaded by index.html for the loading screen, so already cached),
- * as is the display's full model, which is fetched behind its lite on purpose.
+ * as is the display's full model, which is fetched behind its lite on purpose, and
+ * the `LATER_MODELS`, which are not wanted until the loading screen is gone.
  */
 const PROP_MODELS = [
   DESK_URL, MACBOOK_URL, DISPLAY_LITE_URL, USB_CABLE_URL, SCREENBAR_URL, STICKY_NOTES_URL,
   PRINTER_MODEL_URL, PAPER_TABLET_URL, BOOKS_URL, BOOKS_SET_URL, PEN_DISPLAY_URL,
-  ...FIGURES.map((figure) => figure.url), MUG_URL, FILAMENT_SPOOLS_URL, MAINS_CABLE_URL,
+  ...FIGURES.map((figure) => figure.url), MUG_URL, MAINS_CABLE_URL,
   ...Object.values(APPLE_MODELS), SCREENBAR_REMOTE_URL, AIRPODS_URL, KEYBOARD_URL, TRACKPAD_URL,
   MOUSE_URL, MAC_PRO_URL, CABLE_HOLDER_URL, FLOOR_SOCKET_URL, WALL_OUTLET_URL, WALL_FRAMES_URL,
-  POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, DUMBBELLS_URL, CARPET_URL, CHAIR_URL,
-  CHESS_SET_URL,
+  POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
 ];
+
+/**
+ * The props placed after the loading screen has gone (see `placeLater`): about 0.7 MB
+ * that nothing else in the room is placed against, nothing clicks and the resume never
+ * frames — the office chair, the filament spools on the floor and the dumbbells. Kept
+ * out of `PROP_MODELS` so their bytes do not compete with the props the screen waits on.
+ */
+const LATER_MODELS = [CHAIR_URL, FILAMENT_SPOOLS_URL, DUMBBELLS_URL];
 
 /**
  * Loads the converted Workplace model, recenters it on the origin and frames
@@ -134,7 +143,6 @@ const OBJECTS = [
   'pen display',
   'figurines',
   'mug',
-  'filament spools',
   'printer cable',
   'charger cables',
   'side display',
@@ -157,9 +165,7 @@ const OBJECTS = [
   'display cables',
   'blind',
   'guitar',
-  'dumbbells',
   'carpet',
-  'chair',
 ];
 
 export function loadModel({ scene, camera, controls, environment, ui }) {
@@ -320,12 +326,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
             console.warn('[blender mug] failed to load:', error);
           }));
 
-          // Stands on the floor at an authored spot of its own, so it needs nothing
-          // but somewhere to hang.
-          await place('filament spools', addFilamentSpools(model).catch((error) => {
-            console.warn('[filament spools] failed to load:', error);
-          }));
-
           // The lead is authored in world space, but it ends inside the printer, so it
           // goes in after the machine is seated.
           await place('printer cable', addPrinterCable(model).catch((error) => {
@@ -433,15 +433,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           await place('guitar', addGuitar(model, swap.box, model.getObjectByName('floor')).catch((error) => {
             console.warn('[guitar] failed to load:', error);
           }));
-
-          // Lies on the floor in front of the guitar, so it waits for it.
-          await place('dumbbells', addDumbbells(
-            model,
-            model.getObjectByName('Guitar_on_stand'),
-            model.getObjectByName('floor')
-          ).catch((error) => {
-            console.warn('[dumbbells] failed to load:', error);
-          }));
         }
 
         // Laid off the *original* chair, before the swap: the rug is placed from the
@@ -457,16 +448,14 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           return null;
         }));
 
-        await place('chair', replaceChair(
-          model,
-          swap?.box,
-          carpet,
-          model.getObjectByName('Guitar_on_stand')
-        ).catch((error) => {
-          console.warn('[chair swap] failed:', error);
-        }));
-
         darkenScene(model);
+
+        // The props nothing touches once placed go from one draw call per part to one
+        // per material — see `mergeStatic.js` for which, and why only those.
+        const merge = mergeStatic(model);
+        console.info(
+          `[merge] ${merge.props} props: ${merge.before} meshes → ${merge.after}`
+        );
 
         // Recomputed after the swap so the auto-fit and light rig see the new desk.
         const box = new THREE.Box3().setFromObject(model);
@@ -479,12 +468,49 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         ui.objects(OBJECTS.length, OBJECTS.length);
         ui.hide();
         resolve(model);
+
+        placeLater({ model, swap, carpet, environment });
       })
       .catch((error) => {
         ui.error(`Could not load ${MODEL_URL}. ${error?.message ?? error}`);
         resolve(null);
       });
   });
+}
+
+/**
+ * Places the `LATER_MODELS` once the room is up, each the moment its model is in, and
+ * gives every one what the room got before the loading screen closed: the darkening
+ * pass and a fresh shadow map. Their downloads start only now, so they are not paid
+ * for by the loading screen.
+ *
+ * The chair keeps the room's own low-poly chair standing in until it is ready (see
+ * `replaceChair.js`), so the seat is never empty. It and the dumbbells are measured off
+ * the guitar, which the chain has already placed.
+ */
+function placeLater({ model, swap, carpet, environment }) {
+  prefetchGLB(LATER_MODELS);
+  const guitar = model.getObjectByName('Guitar_on_stand');
+  const floor = model.getObjectByName('floor');
+  const settle = (prop) => {
+    if (!prop) return;
+    darkenScene(prop);
+    // The dumbbells are on the merge list, and arrive after the room-wide pass ran.
+    mergeStatic(prop);
+    environment.refreshShadows();
+  };
+
+  replaceChair(model, swap?.box, carpet, guitar).then(settle, (error) => {
+    console.warn('[chair swap] failed:', error);
+  });
+  addFilamentSpools(model).then(settle, (error) => {
+    console.warn('[filament spools] failed to load:', error);
+  });
+  if (swap) {
+    addDumbbells(model, guitar, floor).then(settle, (error) => {
+      console.warn('[dumbbells] failed to load:', error);
+    });
+  }
 }
 
 /** Whether a mesh belongs to the room's floor, which never needs to cast. */

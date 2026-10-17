@@ -95,6 +95,12 @@ day that model is compressed. `replaceDesks.js` did exactly that, and because `l
 skips every prop when the desk swap returns null, one Draco'd `desk.glb` emptied the whole
 room. `loadGLB` takes an `onProgress` callback so even the room has no reason to make one.
 
+`--ktx2` re-encodes the textures as KTX2 (UASTC for normal, occlusion and
+metal/roughness maps, ETC1S for colour), which cuts their GPU memory rather than their
+download. It needs KTX-Software's `toktx` on the PATH, and `loadGLB` decodes the result
+with the Basis transcoder in `public/basis/`, which `npm run apple` copies like the Draco
+decoder. Check cut-outs after it, as after any re-encode.
+
 `simplify` runs twice whenever a ratio is given: meshoptimizer is greedy and one pass
 stops well short of what was asked (the guitar answered 0.08 with 0.37). `--coarse` adds
 12-bit Draco positions instead of 14, worth about a tenth of the geometry.

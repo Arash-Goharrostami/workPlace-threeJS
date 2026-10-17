@@ -5,6 +5,7 @@ import { setupEnvironment } from './environment.js';
 import { TIER, LOW, QUALITY, adaptiveResolution } from './quality.js';
 import { loadModel } from './loadModel.js';
 import { setMaxAnisotropy } from './textures.js';
+import { useRenderer } from './gltfLoader.js';
 import { setupResume } from './resume/index.js';
 import { HOME_VIEW, introView, placeView } from './homeView.js';
 import { createGuitarSound, setupGuitarStrum } from './guitarStrum.js';
@@ -93,6 +94,7 @@ renderer.domElement.addEventListener('webglcontextlost', () => {
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
 setMaxAnisotropy(renderer);
+useRenderer(renderer);
 renderer.setSize(viewportSize().width, viewportSize().height);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -120,7 +122,7 @@ const environment = setupEnvironment(scene, renderer);
 let stats = null;
 if (DEBUG) {
   import('./debugPanel.js').then(({ setupDebugPanel }) => {
-    stats = setupDebugPanel({ scene, camera, controls, environment });
+    stats = setupDebugPanel({ scene, camera, controls, environment, renderer });
   });
 }
 

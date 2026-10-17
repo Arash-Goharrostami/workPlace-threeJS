@@ -25,15 +25,34 @@ const SHELL_PROPS = [
   'window', 'Window_blind', 'Blind_brackets', 'Wall_outlet', 'Desk_corner_patch',
 ];
 
+/** How often the cost readout under the FPS graph is rewritten, in ms. */
+const COST_INTERVAL = 250;
+
 /**
  * Wires the checkboxes in index.html. Returns a `stats` handle the render loop
- * ticks each frame (null-safe when the readout is hidden).
+ * ticks each frame, right after `renderer.render()` (null-safe when the readout is
+ * hidden).
+ *
+ * Under the FPS graph sits what the last frame cost: draw calls and triangles from
+ * `renderer.info.render`, which three resets at the start of every `render()` — so
+ * read straight after it, it is that one frame's — and the geometries, textures and
+ * shader programs the GPU is holding. It is the yardstick for merging and texture
+ * work: a change that does not move these numbers did not help the frame. A frame
+ * that redraws the cached shadow map counts that pass too, so a single spike after a
+ * click is the shadow refresh, not the room.
  */
-export function setupDebugPanel({ scene, camera, controls, environment }) {
+export function setupDebugPanel({ scene, camera, controls, environment, renderer }) {
   const stats = new Stats();
   stats.dom.style.cssText = 'position:static;opacity:1;cursor:default';
-  document.getElementById('stats-slot').appendChild(stats.dom);
+  const slot = document.getElementById('stats-slot');
+  slot.appendChild(stats.dom);
   stats.dom.hidden = true;
+
+  const cost = document.createElement('pre');
+  cost.style.cssText = 'margin:6px 0 0;font:11px/1.4 ui-monospace,monospace;white-space:pre';
+  cost.hidden = true;
+  slot.appendChild(cost);
+  let costAt = 0;
 
   bind('opt-wireframe', (on) => {
     scene.traverse((node) => {
@@ -76,11 +95,34 @@ export function setupDebugPanel({ scene, camera, controls, environment }) {
   });
 
   bind('opt-rotate', (on) => { controls.autoRotate = on; });
-  bind('opt-stats', (on) => { stats.dom.hidden = !on; });
+  bind('opt-stats', (on) => {
+    stats.dom.hidden = !on;
+    cost.hidden = !on;
+  });
 
   wireCopyView({ camera, controls, environment });
 
-  return stats;
+  return {
+    update() {
+      stats.update();
+      const now = performance.now();
+      if (cost.hidden || now - costAt < COST_INTERVAL) return;
+      costAt = now;
+      cost.textContent = describeCost(renderer.info);
+    },
+  };
+}
+
+/** The last frame's draw calls and triangles, and what the GPU is holding. */
+function describeCost({ render, memory, programs }) {
+  const count = (n) => n.toLocaleString('en-US');
+  return [
+    `draw calls  ${count(render.calls)}`,
+    `triangles   ${count(render.triangles)}`,
+    `geometries  ${count(memory.geometries)}`,
+    `textures    ${count(memory.textures)}`,
+    `programs    ${count(programs?.length ?? 0)}`,
+  ].join('\n');
 }
 
 /**

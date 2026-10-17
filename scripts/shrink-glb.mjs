@@ -99,6 +99,33 @@ const dropTextures = args.includes('--no-textures');
  */
 const coarse = args.includes('--coarse');
 /**
+ * Re-encodes the textures as KTX2 (Basis Universal) after they are resampled, so the GPU
+ * holds them compressed: a 1024² JPEG is 4 MB in VRAM once decoded, and as KTX2 about a
+ * sixth of that, uploaded without a decode on the main thread. The download stays about
+ * where it was — the saving is memory and upload time, which is what the older devices
+ * run out of.
+ *
+ * Data maps (normal, occlusion, metal/roughness) go to UASTC, which keeps them faithful;
+ * colour maps go to ETC1S, smaller and good enough for albedo and emission. Needs
+ * KTX-Software's `toktx` on the PATH; `src/gltfLoader.js` decodes the result with
+ * three's Basis transcoder from `public/basis/`.
+ *
+ * Alpha survives the encode, but a cut-out is still the first thing to check on a model
+ * that has one — the Mac Pro's front lattice is a texture, not geometry.
+ */
+const ktx2 = args.includes('--ktx2');
+if (ktx2) {
+  try {
+    execFileSync('toktx', ['--version'], { stdio: 'ignore' });
+  } catch {
+    console.error(
+      '--ktx2 needs `toktx` on the PATH — install KTX-Software from ' +
+      'https://github.com/KhronosGroup/KTX-Software/releases'
+    );
+    process.exit(1);
+  }
+}
+/**
  * `--only a,b` keeps the meshes on nodes whose name starts with one of the given prefixes
  * and strips the rest, for a model where most of what is in the file is never rendered.
  *
@@ -133,7 +160,7 @@ const [target, sizeArg = '1024', qualityArg = '85', ratioArg = ''] = args.filter
 if (!target) {
   console.error(
     'Usage: shrink-glb.mjs <name|file.glb> [maxTextureSize] [quality] [simplifyRatio] ' +
-    '[--no-textures] [--coarse] [--only prefix,prefix] [--size prefix=px,prefix=px]'
+    '[--no-textures] [--coarse] [--ktx2] [--only prefix,prefix] [--size prefix=px,prefix=px]'
   );
   process.exit(1);
 }
@@ -320,6 +347,15 @@ const STEPS = [
     ? [
         ['simplify', '--ratio', String(ratio), '--error', '0.005'],
         ['simplify', '--ratio', String(ratio), '--error', '0.005'],
+      ]
+    : []),
+  // Before Draco, which only touches geometry; either order would do, but the textures
+  // are then settled before the last step writes the file.
+  ...(ktx2 && !dropTextures
+    ? [
+        ['uastc', '--slots', '{normalTexture,occlusionTexture,metallicRoughnessTexture}',
+         '--level', '2', '--rdo', '--rdo-lambda', '0.5', '--zstd', '18'],
+        ['etc1s', '--quality', '192'],
       ]
     : []),
   coarse

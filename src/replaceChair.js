@@ -73,10 +73,13 @@ export async function replaceChair(model, deskBox, carpet, guitar) {
   const oldBox = new THREE.Box3().setFromObject(oldChair);
   const floorY = new THREE.Box3().setFromObject(floor).max.y;
 
+  // Loaded before the old chair is taken away: the swap runs after the loading screen
+  // has gone (see `placeLater` in `loadModel.js`), so the old one stands in while the
+  // model comes in rather than leaving the seat empty.
+  const gltf = await loadGLB(MODEL_URL);
   oldChair.removeFromParent();
   disposeSubtree(oldChair);
 
-  const gltf = await loadGLB(MODEL_URL);
   const chair = gltf.scene;
   chair.name = OLD_CHAIR_NAME;
 
