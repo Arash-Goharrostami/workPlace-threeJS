@@ -5,6 +5,9 @@ the loading screen) is being restyled in the look of the game Paralives: soft, w
 cozy and stylised. It **replaces** the sketch theme (flat paint plus black marker ink,
 `src/sketch.js` + `src/sketchOutline.js`).
 
+The look itself is written down in **`docs/paralivesStyle.md`** (the style notes from
+1a). Read it before any visual step.
+
 **Every session working on this reads this file first**, then picks up at
 "Start here". At the end of a step, tick it, add a line to the log and move the
 pointer.
@@ -13,8 +16,8 @@ pointer.
 
 - **Branch:** `paralivesTheme`, cut from `newThem` at `327f3d5` ("Update:: sketch theme").
   That commit is the last full sketch-theme state, so it is the point to go back to.
-- **Done:** Phase 0.
-- **Next:** **1a**, the reference board and mood notes.
+- **Done:** Phase 0, 1a.
+- **Next:** **1b**, the palette as tokens. The open style questions are answered (see Decisions).
 
 ## Decisions
 
@@ -23,6 +26,7 @@ pointer.
 | 2026-10-27 | Paralives replaces the sketch theme; it is not added as a third switchable look. |
 | 2026-10-27 | The sketch work was committed on `newThem` first, and Paralives runs on its own branch. |
 | 2026-10-27 | The style is *inspired by* Paralives. No game assets, logos, fonts or screenshots go into the repo. |
+| 2026-10-27 | No outlines; warm cream walls; honey wood floor; sage UI accent; Apple devices keep their real finishes, only warmed; Nunito font. |
 
 ## Style goals
 
@@ -62,7 +66,7 @@ anything is built.
 - [x] 0b Write this roadmap and point CLAUDE.md at it.
 
 ### 1 Art direction
-- [ ] 1a Reference board and mood notes: what makes the look (light, palette, shapes, UI). Notes only, no copied images.
+- [x] 1a Reference board and mood notes: what makes the look (light, palette, shapes, UI). Notes only, no copied images. → `docs/paralivesStyle.md`
 - [ ] 1b Palette as tokens, light and evening, in one module shared by the JS (scene) and the CSS (UI).
 - [ ] 1c Material vocabulary: wood, fabric, metal, plastic, glass, screen. Each one is a recipe built from the palette.
 - [ ] 1d Lab "style compare" view: one object side by side under the old and the new look.
@@ -147,3 +151,4 @@ anything is built.
 One line per finished step: date, step, what changed, KB before → after.
 
 - 2026-10-27 · 0a/0b · Sketch work committed as `327f3d5` on `newThem`, branch `paralivesTheme` created, roadmap written.
+- 2026-10-27 · 1a · Style notes written (`docs/paralivesStyle.md`): sources, light, colour, materials, UI, dark mode, room translation table, six open questions.
