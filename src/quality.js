@@ -56,14 +56,21 @@ function decide() {
 export const TIER = decide();
 export const LOW = TIER === 'low';
 
+/** A phone's or a Retina screen: two or three device pixels to the CSS pixel. */
+const DENSE = window.devicePixelRatio >= 2;
+
 /**
  * The renderer's settings per tier: pixel ratio cap, MSAA, shadow map size, and
  * `text` — how much larger the text canvases (screens, wall, CV) are drawn. Text is
  * what the room is read for, so it is the last thing a tier gives up.
+ *
+ * `mid` starts a dense screen at 2× rather than 1.5×: on a 3× phone 1.5 is half the
+ * screen's resolution before the adaptive loop has taken anything, and the loop is
+ * there to bring it down if the phone cannot hold it.
  */
 export const QUALITY = {
   low: { pixelRatio: 1, antialias: false, shadowMap: 512, text: 1 },
-  mid: { pixelRatio: 1.5, antialias: false, shadowMap: 1024, text: 1.5 },
+  mid: { pixelRatio: DENSE ? 2 : 1.5, antialias: false, shadowMap: 1024, text: 1.5 },
   high: { pixelRatio: 2, antialias: true, shadowMap: 2048, text: 2 },
 }[TIER];
 
@@ -72,8 +79,12 @@ export const TEXT_SCALE = QUALITY.text;
 /** Frame budget the adaptive loop holds to, in ms (~42 fps), and the steps it takes. */
 const BUDGET_MS = 24;
 const STEPS = [1.75, 1.5, 1.25, 1, 0.8, 0.65];
-/** A high-density screen is not taken below 1×: under it every glyph turns to mush. */
-const FLOOR = window.devicePixelRatio >= 2 ? 1 : 0.65;
+/**
+ * A dense screen is not taken below 1.5×: at 1× a 3× phone draws the room at a third
+ * of its resolution and every line and glyph comes out in blocks. A low-tier device
+ * starts at 1× and is not raised to this — the floor only stops the loop.
+ */
+const FLOOR = DENSE ? 1.5 : 0.65;
 /** The pixel ratio cap while a prop is open for reading. */
 const READING_RATIO = 3;
 /** How long the loop watches after `start()`, and how many frames each verdict needs. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A pen display — a drawing monitor on its tilt stand, with its stylus — standing on
@@ -14,9 +15,10 @@ import { loadGLB } from './gltfLoader.js';
  * the stand and the holder alike), so it is cut by node:
  *
  *     npm run shrink:parts -- penDisplay --only tablet_13,pen_11
- *         --drop-nodes pen_holder_12 --keep screen --ratio 0.25 1024 80 --coarse
+ *         --drop-nodes pen_holder_12 --keep screen --ratio 0.25 1024 80 --coarse --no-textures
  *
- * 15.35 MB → 207 KB, 20 k triangles. The laptop, the holder and both leads are gone —
+ * 15.35 MB → 68 KB, 20 k triangles (207 KB before the sketch theme, when its maps were
+ * kept; painted flat, it reads none). The laptop, the holder and both leads are gone —
  * the leads ran to the laptop, and with it gone had nowhere to go — the screen face is
  * at full detail, and everything else — the stand mechanism above all, 120 k triangles
  * of hinge nobody sees from the front — at a quarter. Four of the ten maps went with
@@ -44,8 +46,8 @@ export const MODEL_URL = 'models/penDisplay.glb';
  * writes the whole sheet out at 2048² so the picture keeps some sharpness on a 50 cm
  * screen. The island runs across the screen's axes the odd way round — u up the
  * screen, v along it, from the viewer's right — which is a flip about the anti-diagonal
- * the script does. The GLB itself is untouched: the map is swapped at load time, on
- * both the base colour and the emissive slot the source lights the screen with.
+ * the script does. The GLB carries no maps at all (see the cut below): the picture is
+ * laid on at load time as the screen's only colour.
  */
 const SCREEN_TEXTURE = 'textures/penDisplay/screen.jpg';
 /** The screen's material, as the converter spells it. */
@@ -91,13 +93,17 @@ export async function addPenDisplay(parent) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    if (node.material?.name === SCREEN_MATERIAL) {
-      const material = node.material.clone();
-      material.map = screen;
-      material.emissiveMap = screen;
-      material.needsUpdate = true;
-      node.material = material;
-    }
+  });
+  // Drawn in the sketch theme: flat paint and ink. The screen is painted with the rest,
+  // then given its picture, lit by nothing but itself so it shows at its own colours
+  // as the sketch's paint does — lit like glass, the room's lamp washed it out white.
+  sketchObject(source, STYLE.penDisplay);
+  source.traverse((node) => {
+    if (!node.isMesh || node.material?.name !== SCREEN_MATERIAL) return;
+    const material = new THREE.MeshBasicMaterial({ name: SCREEN_MATERIAL, map: screen, toneMapped: false });
+    material.userData.keepColor = true;
+    material.userData.sketch = true;
+    node.material = material;
   });
 
   // Measured in the source's own frame, at identity under the parent, before anything

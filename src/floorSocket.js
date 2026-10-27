@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { materialsOf } from './materials.js';
 
 /**
@@ -19,7 +20,10 @@ import { materialsOf } from './materials.js';
  * as it actually arrives rather than typed in, so re-exporting the source — which
  * would move every one of those numbers — changes nothing here.
  *
- * `npm run shrink floorSocket 256 85 0.12` took it from 7.42 MB to 159 KB. It was absurdly
+ * `npm run shrink -- floorSocket 256 85 0.06 --coarse --no-textures --prune-attributes`
+ * took it from 7.42 MB to 73 KB, for the sketch theme, which paints every part flat and
+ * reads none of its maps (`npm run shrink floorSocket 256 85 0.12`, with the maps, was
+ * 159 KB). It was absurdly
  * over-built for something whose faceplate ends up 12 across: two metallic/roughness PNGs
  * carried 2.7 MB between them — NIKEL's was 2048x2048 and 1.99 MB, and is 2 KB at 256,
  * which is the measure of how little was in it — and the mesh was 173,570 triangles, now
@@ -88,6 +92,10 @@ export async function addFloorSocket(parent, deskBox) {
   centreOnOrigin(socket, inner);
   sizeToPlate(socket);
   sinkIntoDesk(socket, deskBox);
+
+  // Drawn in the sketch theme once it is put together. The paint keeps every material's
+  // name, so `BOX_MATERIAL` still finds the back box.
+  sketchObject(socket, STYLE.floorSocket);
 
   return socket;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { cubeSound } from './cubeSound.js';
 
 /**
@@ -28,23 +29,20 @@ const TRANSFORM = {
   rotation: [0, 76.9, 0],
 };
 
-/** The source is chrome; this takes the edge off the mirror, as on the loading screen. */
-const ROUGHNESS_MIN = 0.45;
-const ENV_INTENSITY = 0.7;
-
 /** Loads the cube and stands it where it was left, on the left of the desk by the mug. */
 export async function addRubiksCube(parent) {
   const gltf = await loadGLB(MODEL_URL);
   const cube = gltf.scene;
   cube.name = 'Rubiks_cube';
 
-  const finished = new Map();
   cube.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = refinish(node.material, finished);
   });
+  // Drawn in the sketch theme: silver tiles on a dark core, each piece a part of its own
+  // in the ink, so the lines between them are drawn and still are once a layer turns.
+  sketchObject(cube, STYLE.cube);
 
   // Parented before measuring: the exporter's rotation and ×100 sit on nodes of their
   // own, so a box taken while the cube is still detached would be in the wrong frame.
@@ -63,20 +61,6 @@ export async function addRubiksCube(parent) {
   cube.updateMatrixWorld(true);
 
   return cube;
-}
-
-/**
- * Clones the source material once per material with the mirror dulled a step, and marks
- * it so `darkenScene()` leaves the chrome alone.
- */
-function refinish(material, finished) {
-  if (finished.has(material)) return finished.get(material);
-  const copy = material.clone();
-  if ('roughness' in copy) copy.roughness = Math.max(copy.roughness, ROUGHNESS_MIN);
-  if ('envMapIntensity' in copy) copy.envMapIntensity = ENV_INTENSITY;
-  copy.userData.keepColor = true;
-  finished.set(material, copy);
-  return copy;
 }
 
 /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Two Hollow Knight figurines standing on the desk: the Knight and Hornet. Run
@@ -9,7 +10,8 @@ import { loadGLB } from './gltfLoader.js';
  * Both are Sketchfab models exported at about 3 m tall, so each is measured and scaled
  * to a figurine's height rather than trusted.
  *
- *     npm run shrink -- hollowKnight 512 85 --coarse       698 KB → 89 KB (22 k triangles)
+ *     npm run shrink -- hollowKnight 512 85 --coarse --no-textures \
+ *       --keep-textures hollow_mat --keep-slots baseColorTexture   698 KB → 89 KB (22 k triangles)
  *     npm run shrink -- hornet 512 85 0.35 --coarse        5.01 MB → 170 KB
  *
  * Hornet arrived at 263 k triangles — a needle and a cloak do not need that on a 14 cm
@@ -19,11 +21,15 @@ import { loadGLB } from './gltfLoader.js';
  * worth about a sixth of each file; note it has to go through npm's `--` or npm eats
  * it. Neither model's maps carry alpha, so the JPEG re-encode was safe.
  *
- * Hornet's cloak is her one textured part (`Material_006`, a 1024² bake) and it is
- * baked a dark maroon that reads almost brown on the desk. Every other material on her
- * is a plain colour. The bake is kept for its folds and remapped onto a real red at
- * load time (see `recolour` and `remapTexture`), the way `airpodsMax.js` turns the
- * space-grey pair silver — the GLB itself is untouched.
+ * Hornet is drawn in the sketch theme (`STYLE.hornet`): her cloak a flat red — the
+ * maroon bake it wore is gone from the file — and her mask white with its two eyes, the
+ * one map she keeps (`Material_007`), read pixel by pixel so the eyes stay sharp.
+ * Re-cut for it with
+ *
+ *     npm run shrink -- hornet 512 85 0.35 --coarse --no-textures \
+ *       --keep-textures Material_007 --keep-slots baseColorTexture
+ *     cp public/models/hornet.glb tmp/originals/hornet.base.orig.glb
+ *     npm run shrink:hornet-base -- 0.7 --bare
  *
  * Hornet's plinth is edited, not as shipped: Sketchfab stands her on a disc a good
  * twice her width, dressed with thread spools and needles. `npm run shrink:hornet-base
@@ -45,22 +51,33 @@ import { loadGLB } from './gltfLoader.js';
  * edit mode is how they follow. (The Knight's readout said ×0.727 on a 12 cm fit —
  * that is folded into its `height`.)
  *
- * `recolour` remaps a named material's bake onto a ramp from `shadow` to `highlight`,
- * by luminance — the two colours are the knobs.
+ * `sketch` is how the figure is drawn in the sketch theme: `sketchObject()` with that
+ * style and those options.
  */
 export const FIGURES = [
-  { name: 'Hollow_Knight', url: 'models/hollowKnight.glb', height: 8.7, position: [0.2, 100.4, -107.9], rotation: [0, -18.9, 0] },
+  {
+    name: 'Hollow_Knight', url: 'models/hollowKnight.glb', height: 8.7, position: [0.2, 100.4, -107.9], rotation: [0, -18.9, 0],
+    // Drawn as Hornet is, his atlas — mask, eyes, cloak and nail — read pixel by pixel.
+    sketch: {
+      style: STYLE.knight,
+      options: { byMap: { hollow_mat: { texel: true, palette: STYLE.knight.palette } } },
+    },
+  },
   {
     // Moved off the desk's far corner to stand beside the Knight once her plinth was
     // shrunk; the readout's ×1.029 is folded into `height`.
     name: 'Hornet', url: 'models/hornet.glb', height: 14.4, position: [-7.3, 100.0, -111.3], rotation: [0, 17.7, 0],
-    // The cloak: from the bake's maroon to a proper red.
-    recolour: { Material_006: { shadow: 0xb51a2a, highlight: 0xff4d5a } },
+    // Drawn in the sketch theme: flat paint and ink, her mask's eyes read off its map.
+    // `inkFull`: her cloak, legs and needle are far more detail than the room's simple
+    // props, so from the desk view she takes a finer pen and drops her inside lines,
+    // and only from about twice as close is she drawn with the full line.
+    // `creasesOnly`: her cloak is rippled and simplified, and traced every ripple in ink.
+    sketch: {
+      style: STYLE.hornet,
+      options: { byMap: { Material_007: { texel: true, threshold: 0.5, light: STYLE.hornet.mask } }, inkFull: 140, creasesOnly: true },
+    },
   },
 ];
-
-/** A vinyl figure's finish: matte, no metal — the bakes carry the shading. */
-const FINISH = { roughness: 0.6, metalness: 0 };
 
 /** Loads both figures and stands each where it was left. One failing does not drop the other. */
 export async function addFigurines(parent) {
@@ -80,13 +97,12 @@ async function addFigure(parent, spec) {
   const figure = gltf.scene;
   figure.name = spec.name;
 
-  const finished = new Map();
   figure.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = refinish(node.material, finished, spec.recolour?.[node.material.name]);
   });
+  sketchObject(figure, spec.sketch.style, spec.sketch.options);
 
   // Parented before measuring: the root carries an offset of its own, so a box taken
   // while the figure is still detached would be in the wrong frame.
@@ -120,69 +136,4 @@ function fitHeight(object, height) {
   const size = new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
   if (size.y > 1e-6) object.scale.setScalar(height / size.y);
   object.updateMatrixWorld(true);
-}
-
-/**
- * Clones the source material once per name with the vinyl finish above. The base
- * colour map stays — remapped onto `ramp` when one is given — and because the finish
- * is authored, `darkenScene()` is told to leave the material alone.
- */
-function refinish(material, finished, ramp) {
-  const known = finished.get(material.name);
-  if (known) return known;
-
-  const copy = material.clone();
-  if (ramp && copy.map?.image) copy.map = remapTexture(copy.map, ramp);
-  copy.roughness = FINISH.roughness;
-  copy.metalness = FINISH.metalness;
-  copy.userData.keepColor = true;
-  copy.needsUpdate = true;
-  finished.set(material.name, copy);
-  return copy;
-}
-
-/**
- * The bake, remapped onto a colour ramp: every pixel's luminance (Rec. 601 weights) is
- * looked up between `shadow` and `highlight`, so the shading survives and only the hue
- * and level change. The exponent lifts the midtones well up the ramp — the maroon bake
- * sits in its shadow half (luminance around 0.43), and a straight lookup would keep
- * the cloak down by `shadow`.
- */
-function remapTexture(source, { shadow, highlight }) {
-  const image = source.image;
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(image, 0, 0);
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const data = pixels.data;
-
-  const from = new THREE.Color(shadow);
-  const to = new THREE.Color(highlight);
-  const colour = new THREE.Color();
-
-  for (let i = 0; i < data.length; i += 4) {
-    const luma = (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 255;
-    colour.copy(from).lerp(to, Math.pow(luma, 0.45));
-    data[i] = colour.r * 255;
-    data[i + 1] = colour.g * 255;
-    data[i + 2] = colour.b * 255;
-  }
-  ctx.putImageData(pixels, 0, 0);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  // The source's own sampling — its wrap, flip and UV transform — has to carry over, or
-  // the remapped bake lands on the model differently from the one it replaces.
-  texture.colorSpace = source.colorSpace;
-  texture.wrapS = source.wrapS;
-  texture.wrapT = source.wrapT;
-  texture.flipY = source.flipY;
-  texture.channel = source.channel;
-  texture.offset.copy(source.offset);
-  texture.repeat.copy(source.repeat);
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
 }

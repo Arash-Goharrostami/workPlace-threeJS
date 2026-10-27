@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The acoustic guitar and its stand from the WorkDesk3D project, standing on the
@@ -13,10 +14,14 @@ import { loadGLB } from './gltfLoader.js';
 /**
  *     npm run shrink:parts -- guitarOnStand \
  *       --drop Interior,Kerfing_interior,Lining \
- *       --keep Sounboard,Strings,Bridge,SaddleNut,Markings,Pickguard \
- *       --ratio 0.5 512 75 --coarse
+ *       --keep Sounboard,Strings,Bridge,SaddleNut,Markings,Pickguard,Glossy_Black \
+ *       --ratio 0.3 512 75 --coarse --no-textures
  *
- * takes it from 4.19 MB to 390 KB: 119 KB of maps, 269 KB of geometry.
+ * takes it from 4.19 MB to 277 KB, all of it geometry (390 KB before the sketch theme,
+ * 119 KB of it maps): every part is painted its own flat colour now (`loadGuitar()`),
+ * so no map is shown, and the body parts went from a half to 0.3 with no change a flat
+ * paint shows — but for `Glossy_Black`, which holds the soundhole's rosette rings as
+ * well as the binding: cut, the rings went to jagged polygons, so it is kept whole.
  *
  * Unlike the other props this one cannot be shrunk on textures alone: its geometry is
  * 902 KB even untouched — 250,000 triangles for something standing against the far
@@ -25,9 +30,8 @@ import { loadGLB } from './gltfLoader.js';
  * spending detail on an interior nobody sees through the sound hole. So the parts are
  * shrunk apart: the interior (three materials) is dropped outright, the soundboard and
  * everything sitting on it are kept whole, and the back, sides, neck, hardware and
- * stand are halved. `Sounboard` is the material's own spelling. Textures are at 512,
- * where the three metallic/roughness maps that were 1 MB of PNG between them cost
- * almost nothing; `--coarse` is 12-bit positions — 0.3 mm on a prop 1.15 m tall.
+ * stand are cut to 0.3. `Sounboard` is the material's own spelling. `--coarse` is 12-bit
+ * positions — 0.3 mm on a prop 1.15 m tall.
  */
 export const MODEL_URL = 'models/guitarOnStand.glb';
 
@@ -58,16 +62,7 @@ const STAND_YAW = THREE.MathUtils.degToRad(-21.9);
 export async function addGuitar(parent, deskBox, floor) {
   if (!deskBox || !floor) return null;
 
-  const gltf = await loadGLB(MODEL_URL);
-
-  const guitar = gltf.scene;
-  guitar.name = 'Guitar_on_stand';
-  guitar.scale.setScalar(SCALE);
-  guitar.traverse((node) => {
-    if (!node.isMesh) return;
-    node.castShadow = true;
-    node.receiveShadow = true;
-  });
+  const guitar = await loadGuitar();
 
   // The soundboard faces +z as authored — into the room rather than at the back wall
   // — and this swings it round a little further towards the desk.
@@ -81,6 +76,21 @@ export async function addGuitar(parent, deskBox, floor) {
 
   standOnFloor(guitar, deskBox, floor);
 
+  return guitar;
+}
+
+/**
+ * Loads the guitar and its stand in the sketch theme, at the room's scale: each part
+ * painted its own flat colour (`STYLE.guitar`, by material) and inked.
+ */
+export async function loadGuitar() {
+  const guitar = (await loadGLB(MODEL_URL)).scene;
+  guitar.name = 'Guitar_on_stand';
+  guitar.scale.setScalar(SCALE);
+  guitar.traverse((node) => {
+    if (node.isMesh) node.castShadow = true;
+  });
+  sketchObject(guitar, STYLE.guitar);
   return guitar;
 }
 

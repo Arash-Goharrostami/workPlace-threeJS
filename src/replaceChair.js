@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
-import { materialsOf } from './materials.js';
+import { sketchObject, printMaterial, STYLE } from './sketch.js';
 
 /**
  * Swaps the room's low-poly `Chair01_Chair` for the black mesh-back office chair.
@@ -13,16 +13,39 @@ import { materialsOf } from './materials.js';
  */
 
 /**
- * `npm run shrink -- officeChair 512 85` took it from 4.97 MB to 495 KB with the mesh
- * untouched — all 136,606 triangles — because the weight was two 2048x2048 maps, one of
- * them a 1.1 MB PNG.
+ * Cut for the sketch theme from the 4.97 MB source with
  *
- * That PNG is the mesh back: RGBA behind a BLEND material, a real cutout rather than a
- * flat texture, so it stays PNG. It is also the one thing here worth looking at, since a
- * fine repeating weave is what suffers most from being resampled to 512. At 1024 it costs
- * 743 KB.
+ *     npm run shrink:parts -- officeChair --keep phongE5_0 --ratio 0.45 512 85 --coarse \
+ *       --no-textures --keep-textures phongE5
+ *
+ * to 120 KB (495 KB before the theme, when its 136,606 triangles were all kept for a
+ * lit render). Painted flat, the frame shows none of that detail, so it is simplified
+ * to about 28 K; the mesh back (`phongE5_0`, 1 K triangles) is kept whole, since a
+ * thinner panel let the lumbar support poke through it. The weave map goes — the weave
+ * is printed now — and only the frame's small colour map stays, which is what tells the
+ * silver gas lift from the black (see `SKETCH_OPTIONS`).
  */
 export const MODEL_URL = 'models/officeChair.glb';
+
+/** The frame — seat, base, castors, arms, gas lift — one material, toned by its map. */
+const FRAME = 'phongE5';
+/** The mesh back, whose weave is printed in ink. */
+const MESH_BACK = 'phongE5_0';
+
+/**
+ * How the sketch theme draws it. The frame is black but for the silver gas lift, which
+ * only its colour map tells apart: the light patch of that map, well above this
+ * luminance, is painted silver (see `byMap` in `sketchObject()`).
+ */
+const SKETCH_OPTIONS = { byMap: { [FRAME]: { threshold: 0.5, light: STYLE.chair.silver } } };
+
+/**
+ * The mesh back's weave, printed on the panel in the outline's ink: a diamond grid
+ * `pitch` cm apart, drawn finer from afar (`finest`) rather than run into a grey smear.
+ * The panel's UVs cover part of the model's atlas; `uv` is that part, and `size` the
+ * panel's extent in cm across it, at the room's scale.
+ */
+const WEAVE = { pitch: 3.6, finest: 0.18, uv: { u: [0.0075, 0.3645], v: [0.0115, 0.5322] }, size: [47.7, 64.5] };
 
 /** The chair baked into Workplace.glb, which this replaces. */
 const OLD_CHAIR_NAME = 'Chair01_Chair';
@@ -76,21 +99,10 @@ export async function replaceChair(model, deskBox, carpet, guitar) {
   // Loaded before the old chair is taken away: the swap runs after the loading screen
   // has gone (see `placeLater` in `loadModel.js`), so the old one stands in while the
   // model comes in rather than leaving the seat empty.
-  const gltf = await loadGLB(MODEL_URL);
+  const chair = await loadChair();
   oldChair.removeFromParent();
   disposeSubtree(oldChair);
-
-  const chair = gltf.scene;
   chair.name = OLD_CHAIR_NAME;
-
-  chair.traverse((node) => {
-    if (!node.isMesh) return;
-    node.castShadow = true;
-    node.receiveShadow = true;
-    for (const mat of materialsOf(node)) {
-      if (mat?.map) mat.map.anisotropy = 8;
-    }
-  });
 
   // Parented to the room's root, not to the old chair's container: that container is a
   // nested Sketchfab import carrying its own 90° turn and 4.8x scale, which would lay
@@ -134,6 +146,48 @@ export async function replaceChair(model, deskBox, carpet, guitar) {
   standOnFloor(chair, oldBox, floorY, toDesk, carpet);
 
   return chair;
+}
+
+/**
+ * Loads the chair in the sketch theme: the frame painted black and silver, the mesh back
+ * a grey panel with its weave printed in ink. As authored — Y-up, on its castors,
+ * facing +z — at the model's own scale.
+ */
+export async function loadChair() {
+  const chair = (await loadGLB(MODEL_URL)).scene;
+  chair.traverse((node) => {
+    if (node.isMesh) node.castShadow = true;
+  });
+  sketchObject(chair, STYLE.chair, SKETCH_OPTIONS);
+  chair.traverse((node) => {
+    if (node.isMesh && node.material.name === MESH_BACK) printWeave(node);
+  });
+  return chair;
+}
+
+/** Prints the mesh back's weave on its panel (see `WEAVE`). */
+function printWeave(mesh) {
+  const { pitch, finest, uv, size: [width, height] } = WEAVE;
+  // The panel's part of the atlas, stretched to the print's 0–1.
+  const du = uv.u[1] - uv.u[0];
+  const dv = uv.v[1] - uv.v[0];
+  const toField = new THREE.Matrix3().set(1 / du, 0, -uv.u[0] / du, 0, 1 / dv, -uv.v[0] / dv, 0, 0, 1);
+  const old = mesh.material;
+  const mat = printMaterial(STYLE.chair.mesh, width, height, (ctx) => {
+    // Two families of diagonals, a diamond grid over the whole panel.
+    const reach = Math.hypot(width, height);
+    ctx.beginPath();
+    for (let d = -reach; d <= reach; d += pitch) {
+      ctx.moveTo(d - reach, -reach);
+      ctx.lineTo(d + reach, reach);
+      ctx.moveTo(d + reach, -reach);
+      ctx.lineTo(d - reach, reach);
+    }
+    ctx.stroke();
+  }, { toField, side: THREE.DoubleSide, finest });
+  mat.name = old.name;
+  old.dispose();
+  mesh.material = mat;
 }
 
 /**

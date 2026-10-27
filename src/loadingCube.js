@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadGLB, useRenderer } from './gltfLoader.js';
 import { cubeSound } from './cubeSound.js';
+import { sketchObject, STYLE } from './sketch.js';
+import { createSketchOutline } from './sketchOutline.js';
 
 /**
  * The mirror cube in the middle of the loading screen: scrambled the moment it is in,
  * then solved in step with the load — the last move lands as the room finishes, and
  * `solved` is what the welcome card waits on. Turned by hand meanwhile.
  *
- * A scene of its own, on the overlay's canvas, so it needs nothing of the room's: the
- * cube is chrome, and the same `RoomEnvironment` the room lights itself by is all it
- * has to reflect. It is its own entry (`loading.js`, the first module script in
+ * A scene of its own, on the overlay's canvas, so it needs nothing of the room's. It is
+ * drawn the way the cube on the desk is (`rubiksCube.js`): flat paint in `STYLE.cube`,
+ * inked by an outline pass of its own, each piece a part so the lines between them
+ * are drawn and still are while a layer turns. It is its own entry (`loading.js`, the first module script in
  * `index.html`), so it runs as soon as three.js and the loader are in rather than
  * waiting on the rest of `main.js`'s graph; the model itself is fetched ahead of the
  * scripts through the `<link rel="preload">` there — which is why it was shrunk to
@@ -42,16 +44,6 @@ const SCRAMBLE = 8;
 const MOVE_MS = 260;
 const GAP_MS = 70;
 const SOLVE_MIN_MS = 1600;
-/** The cube is chrome in the source; this takes the edge off the mirror. */
-const ROUGHNESS_MIN = 0.45;
-const ENV_INTENSITY = 0.7;
-/**
- * The black body (`Base`, one instance per piece) is the same chrome as the stickers
- * in the source, which reads as glossy plastic; matte, with less of the room in it.
- */
-const BODY_MATERIAL = 'Base';
-const BODY_ROUGHNESS = 0.8;
-const BODY_ENV_INTENSITY = 0.3;
 /**
  * A piece's layer on each axis is the sign of its centre in the cube's own space —
  * a mirror cube's cuts are off-centre, but its core sits at the origin and each
@@ -96,11 +88,10 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
   useRenderer(renderer);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  // The ink, without the night pass: the lamp that lights the room at night is not here.
+  const outline = createSketchOutline(renderer, { night: false });
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   camera.position.set(0, 0, 10);
 
@@ -280,6 +271,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
       spin.y *= k;
     }
     renderer.render(scene, camera);
+    outline.render(scene, camera);
   };
 
   loadGLB(MODEL_URL).then((gltf) => {
@@ -306,15 +298,8 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
       console.warn('[loading cube] no Mirror_Cube node — the cube will not turn');
       giveUpNow();
     }
-    model.traverse((node) => {
-      const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
-      for (const material of materials) {
-        const isBody = material.name === BODY_MATERIAL;
-        const roughnessMin = isBody ? BODY_ROUGHNESS : ROUGHNESS_MIN;
-        if ('roughness' in material) material.roughness = Math.max(material.roughness, roughnessMin);
-        if ('envMapIntensity' in material) material.envMapIntensity = isBody ? BODY_ENV_INTENSITY : ENV_INTENSITY;
-      }
-    });
+    // Silver tiles on a charcoal core, as on the desk.
+    sketchObject(model, STYLE.cube);
     // Centred on its own middle and sized off its bounding sphere, so it fills the
     // canvas the same however the source happened to be placed and scaled. The offset
     // sits on the model and the turn on the group above it, so it turns about its
@@ -374,7 +359,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onUp);
     cubeSound.stop();
-    pmrem.dispose();
+    outline.target.dispose();
     scene.traverse((node) => {
       node.geometry?.dispose();
       const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];

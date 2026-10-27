@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
+import { coverMaterial } from './bookCovers.js';
 
 /**
  * Six books on the desk's right-hand side, past the paper tablet: a stack of three
@@ -10,15 +12,16 @@ import { loadGLB } from './gltfLoader.js';
  * Indonesian for "book"), each a cover mesh (`BookCoverN`) over a paper block
  * (`BookPaper`). Four shapes are kept and the rest cut out of the file:
  *
- *     npm run shrink:parts -- books --drop <the other eight BookCoverN> \
- *         --keep BookPaper,BookCover2,BookCover4,BookCover10,BookCover12 512 85
+ *     npm run shrink:parts -- books \
+ *         --drop BookCover1,BookCover3,BookCover5,BookCover6,BookCover7,BookCover8,BookCover9,BookCover11 \
+ *         --keep BookPaper,BookCover2,BookCover4,BookCover10,BookCover12 --no-textures
  *
- * The covers themselves are not the source's: `scripts/book-covers.py` composes each
- * one from a jpg of the real book in tmp/3DObjects/ (front fitted to the mesh's front
- * region, spine and back in the cover's own colour) and `scripts/bake-book-covers.mjs`
- * writes them into the GLB in place of the originals, as WebP (`EXT_texture_webp`,
- * which GLTFLoader reads natively) — 6.3 MB down to 190 KB. Which
- * material carries which book is in `book-covers.py`; the mesh names here only say
+ * 6.58 MB → 14 KB. The file carries no pictures at all: in the sketch theme each cover
+ * is drawn at load (`bookCovers.js`) — the book's own colours, its title handwritten —
+ * through the UVs the source's covers used. (Before the theme, `scripts/book-covers.py`
+ * and `scripts/bake-book-covers.mjs` baked photographs of the real covers in, 190 KB;
+ * the room no longer reads them.) Which material carries which book is in
+ * `bookCovers.js`; the mesh names here only say
  * which *shape* a book has. The other eight paper blocks are still in the file — the
  * cut works by material and they share `BookPaper` — but at 24 triangles each they are
  * not worth a pass of their own, and nothing below ever picks them up.
@@ -62,13 +65,9 @@ const BOOKS = [
   { name: 'Book_DaisyDarker', node: 'Buku12', width: 14, position: [134.6, 87.2, -23.0], rotation: [90, 78.7, 0], scale: [0.820, 0.830, 0.842] },
 ];
 
-/** The covers' finish: matte print — no shine, and none of the source's constant maps. */
-const FINISH = { roughness: 0.85, metalness: 0 };
-
 /** Loads the pile, splits the six books out of it and lays each where it was left. */
 export async function addBooks(parent) {
   const gltf = await loadGLB(MODEL_URL);
-  const finished = new Map();
   const books = new Map();
 
   for (const spec of BOOKS) {
@@ -82,7 +81,7 @@ export async function addBooks(parent) {
       console.warn(`[books] ${spec.name} stacks on "${spec.stackOn}", which is not placed — skipped`);
       continue;
     }
-    books.set(spec.name, placeBook(parent, isolate(gltf.scene, spec.node, finished), spec, under));
+    books.set(spec.name, placeBook(parent, isolate(gltf.scene, spec.node), spec, under));
   }
 
   return [...books.values()];
@@ -94,7 +93,7 @@ export async function addBooks(parent) {
  * meshes — and the source's node chain (`Sketchfab_model/Root/…`) stays intact, which
  * is what keeps the book's own transform right.
  */
-function isolate(scene, keep, finished) {
+function isolate(scene, keep) {
   const copy = scene.clone();
   const stale = [];
   copy.traverse((node) => {
@@ -106,7 +105,13 @@ function isolate(scene, keep, finished) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = refinish(node.material, finished);
+  });
+  // Each copy sketched on its own, so every book is a part of its own in the ink and
+  // the three stacked IELTS books are drawn as three. The paper is painted flat; the
+  // covers are drawn (`bookCovers.js`), over the paint.
+  sketchObject(copy, STYLE.books);
+  copy.traverse((node) => {
+    if (node.isMesh) node.material = coverMaterial(node.material.name) ?? node.material;
   });
   return copy;
 }
@@ -160,25 +165,4 @@ function placeBook(parent, copy, spec, under = null) {
   book.updateMatrixWorld(true);
 
   return book;
-}
-
-/**
- * Clones the source material once per name with the print finish above. The base
- * colour map stays; the metallic/roughness maps go — the source's are single-value
- * images, so constants say the same thing for nothing. And because they are authored,
- * `darkenScene()` is told to leave the material alone.
- */
-function refinish(material, finished) {
-  const known = finished.get(material.name);
-  if (known) return known;
-
-  const copy = material.clone();
-  copy.roughnessMap = null;
-  copy.metalnessMap = null;
-  copy.roughness = FINISH.roughness;
-  copy.metalness = FINISH.metalness;
-  copy.userData.keepColor = true;
-  copy.needsUpdate = true;
-  finished.set(material.name, copy);
-  return copy;
 }

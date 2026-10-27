@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { loadFace } from '../fonts.js';
 import { TIER } from '../quality.js';
 import { maxAnisotropy } from '../textures.js';
+import { SKETCH_LAYER } from '../sketch.js';
+import { currentTheme, onThemeChange } from '../theme.js';
 import { createNotesApp } from './notesApp.js';
 import { createTextEditApp } from './textEditApp.js';
 import { createStackApp } from './stackApp.js';
@@ -39,7 +42,7 @@ const LONG_EDGE = { low: 1600, mid: 2048, high: 2560 }[TIER];
 const RAIL = 0.006;
 
 /** How far inside the panel's edges the text sits, as a fraction — clears the bezel. */
-const BEZEL = 0.012;
+export const BEZEL = 0.012;
 
 /** Clearance in front of the glass, as a fraction of the screen's own height. */
 const PROUD = 0.004;
@@ -77,6 +80,77 @@ export const LINE = '#232833';
 export const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
 
 /**
+ * The palette the block renderers below draw in: by default the one above, which every
+ * page and the TextEdit window use. A window drawn in the sketch style of its own — the
+ * Notes window on the main display — swaps its own in for one draw with `withLook()`,
+ * as a page swaps its face. `flat` draws cards and chips as flat cards with a soft rim
+ * (`card`, `line`) instead of as glass (see `glass()`).
+ */
+export const DEFAULT_PALETTE = {
+  ink: INK,
+  dim: INK_DIM,
+  faint: INK_FAINT,
+  accent: ACCENT,
+  accentTint: ACCENT_TINT,
+  accentLine: ACCENT_LINE,
+  line: LINE,
+  ground: GROUND,
+  // The faint fill of a stats or project cell.
+  cell: 'rgba(255, 255, 255, .022)',
+  card: null,
+  flat: false,
+};
+let P = DEFAULT_PALETTE;
+
+/**
+ * The page palette per theme for a section marked `themed` (the iPad's pad): the same
+ * light and dark the Notes and TextEdit windows draw their blocks in, plus the page's
+ * own parts — `rail` the scroll rail, and the drawing tool bar's `control` (a button's
+ * fill), `glyph` (its icon) and `lit` (the lit button, blue in either).
+ */
+export const SKETCH_PALETTES = {
+  light: {
+    ink: '#16181c',
+    dim: 'rgba(22, 24, 28, 0.62)',
+    faint: 'rgba(22, 24, 28, 0.45)',
+    accent: '#2c5bb3',
+    accentTint: 'rgba(44, 91, 179, 0.10)',
+    accentLine: 'rgba(44, 91, 179, 0.35)',
+    line: 'rgba(22, 24, 28, 0.16)',
+    ground: '#fcfcfb',
+    cell: 'rgba(22, 24, 28, 0.025)',
+    card: '#ffffff',
+    flat: true,
+    rail: 'rgba(22, 24, 28, 0.08)',
+    control: '#e2e2df',
+    glyph: '#16181c',
+    lit: '#2f7cf6',
+  },
+  dark: {
+    ink: '#f3eee2',
+    dim: 'rgba(243, 238, 226, 0.62)',
+    faint: 'rgba(243, 238, 226, 0.45)',
+    accent: '#8ab4f8',
+    accentTint: 'rgba(138, 180, 248, 0.13)',
+    accentLine: 'rgba(138, 180, 248, 0.35)',
+    line: 'rgba(255, 255, 255, 0.14)',
+    ground: '#1c1e23',
+    cell: 'rgba(255, 255, 255, 0.03)',
+    card: '#26282e',
+    flat: true,
+    rail: 'rgba(255, 255, 255, 0.06)',
+    control: '#2a2d34',
+    glyph: '#f2f4f8',
+    lit: '#2f7cf6',
+  },
+};
+
+/** The palette `section` is drawn in as a page: its theme's if `themed`, else today's. */
+function paletteOf(section) {
+  return section.themed ? SKETCH_PALETTES[currentTheme()] ?? SKETCH_PALETTES.light : DEFAULT_PALETTE;
+}
+
+/**
  * The face the renderers below set type in. `FONT` unless a section names its own —
  * the Writing section is set in a handwriting face — in which case `flow()` swaps it in
  * for that page and back out after, so a window drawing blocks through `blocks()`
@@ -91,29 +165,39 @@ let face = FONT;
 let leading = 1;
 
 /**
- * Faces that live in `public/fonts/`, by the name a section's `font` uses. Loaded on
- * first use through the FontFace API rather than a stylesheet, so nothing on the page
- * has to mention them; `paint()` repaints the screen once the file is in, since a
- * canvas cannot wait for a font the way the DOM does.
+ * Runs `draw` with the block renderers set in `palette` and `face` (either may be left
+ * out), and puts both back after — so a window with a look of its own cannot leave it
+ * on the next page drawn.
  */
-const FACES = {
-  Caveat: 'fonts/caveat.woff2',
-};
-const loaded = new Map();
-
-export function loadFace(name) {
-  if (!FACES[name]) return Promise.resolve();
-  if (!loaded.has(name)) {
-    const font = new FontFace(name, `url(${FACES[name]})`);
-    loaded.set(
-      name,
-      font.load().then((f) => document.fonts.add(f)).catch((error) => {
-        console.warn(`[resume] font "${name}" failed to load:`, error);
-      })
-    );
+export function withLook({ palette = P, face: lookFace = face } = {}, draw) {
+  const was = { P, face };
+  P = palette;
+  face = lookFace;
+  try {
+    return draw();
+  } finally {
+    P = was.P;
+    face = was.face;
   }
-  return loaded.get(name);
 }
+
+/**
+ * Starts loading the icons `section`'s chips will ask for in `palette`'s inks, and
+ * resolves once they are in — for a window that changes palette with the theme, whose
+ * chips then want their glyphs in another colour.
+ */
+export function loadIconsFor(section, palette) {
+  const pending = iconsOf(section, palette)
+    .map(([name, color]) => loadIcon(name, color))
+    .filter((entry) => !entry.image);
+  return pending.length ? Promise.all(pending.map((entry) => entry.promise)) : null;
+}
+
+/*
+ * The faces a section's `font` can name are loaded by `loadFace()` (`fonts.js`);
+ * `paint()` repaints the screen once the file is in, since a canvas cannot wait for a
+ * font the way the DOM does.
+ */
 
 /**
  * The glyphs the stack's chips carry, from `public/skillsIcon/` by the `icon` a tag
@@ -205,20 +289,20 @@ function inkBounds(image) {
  * Every icon a section's chips will ask for, paired with the ink each is drawn in —
  * the skills groups' marks and tags, and the tags on a role or a project card.
  */
-function iconsOf(section) {
+function iconsOf(section, palette = DEFAULT_PALETTE) {
   const wanted = [];
   for (const block of section.blocks ?? []) {
     if (block.kind === 'skills') {
       for (const group of block.groups) {
-        if (group.icon) wanted.push([group.icon, ACCENT]);
+        if (group.icon) wanted.push([group.icon, palette.accent]);
         for (const tag of group.tags) {
-          if (tag.icon) wanted.push([tag.icon, INK]);
+          if (tag.icon) wanted.push([tag.icon, palette.ink]);
         }
       }
     } else if (block.kind === 'timeline' || block.kind === 'cards') {
       for (const item of block.items) {
         for (const tag of item.tags ?? []) {
-          if (tag.icon) wanted.push([tag.icon, INK]);
+          if (tag.icon) wanted.push([tag.icon, palette.ink]);
         }
       }
     }
@@ -535,7 +619,7 @@ export function setupScreens() {
       // The same again for the chips' icons: drawn with their slots empty now, and
       // once more with the glyphs in. Only the ones still on their way queue a repaint
       // — of the page, or of the window, whose chips come from the same renderer.
-      const pending = iconsOf(section)
+      const pending = iconsOf(section, app?.palette?.() ?? paletteOf(section))
         .map(([name, color]) => loadIcon(name, color))
         .filter((entry) => !entry.image);
       if (pending.length) {
@@ -556,6 +640,7 @@ export function setupScreens() {
             span: Math.max(0, full.height - view.height),
             radius: section.screenRadius ?? 0,
             toolbar: section.toolbar ?? null,
+            palette: paletteOf(section),
           };
       if (!app) blit(page);
       // The window repaints itself on the minute, for the menu bar's clock, and this is
@@ -569,16 +654,31 @@ export function setupScreens() {
       }
       texture.needsUpdate = true;
 
+      // A tablet's rounded glass is rounded in the plane itself, not only in the picture:
+      // the ink is drawn off the plane's shape, which takes no notice of a clear pixel,
+      // so a square plane outlined its square corners in ink and hid the tablet's own
+      // round ones under them.
+      const geometry = section.screenRadius
+        ? roundedPlane(width, height, section.screenRadius * width)
+        : new THREE.PlaneGeometry(width, height);
       const plane = new THREE.Mesh(
-        new THREE.PlaneGeometry(width, height),
+        geometry,
         new THREE.MeshBasicMaterial({
           map: texture,
           toneMapped: false,
-          // See `blit()`: rounded corners are cleared, not painted, and show the glass.
+          // See `blit()`: the picture is clipped to the same corners, and its edge
+          // softened there, which wants blending to show.
           transparent: Boolean(section.screenRadius),
         })
       );
       plane.name = `${prop.name}_section`;
+      // A screen, not glass: it hides the ink of the model behind it (`sketchOutline.js`)
+      // even though its material is transparent for the soft edge of its rounded corners.
+      plane.userData.hidesInk = true;
+      // And drawn into the ink's buffer as a flat part of the model: left out, the
+      // picture was unsketched beside the sketched bezel, and inked as an outline all
+      // round it. Flush with the glass, it now draws no line at all.
+      plane.layers.enable(SKETCH_LAYER);
       // Inert, except for a window: its rows are clicked on the monitor itself, so this
       // one plane has to be castable for `picking.js` to find a UV on it.
       if (!app) plane.raycast = () => {};
@@ -684,16 +784,50 @@ export function setupScreens() {
     for (const [prop, { section }] of [...painted]) screens.paint(prop, section);
   });
 
+  // A themed page is drawn again in the other palette when the theme changes; the
+  // windows repaint themselves.
+  onThemeChange(() => {
+    for (const [prop, { section }] of [...painted]) if (section.themed) screens.paint(prop, section);
+  });
+
   return screens;
+}
+
+/**
+ * A `width` × `height` plane, centred like `PlaneGeometry`, with its corners rounded to
+ * `radius`. Its UVs run 0–1 across its bounds as a plain plane's do, so the picture, the
+ * scroll and a click's UV land where they would on one.
+ */
+function roundedPlane(width, height, radius) {
+  const w = width / 2;
+  const h = height / 2;
+  const r = Math.min(radius, w, h);
+  const shape = new THREE.Shape();
+  shape.moveTo(-w + r, -h);
+  shape.lineTo(w - r, -h);
+  shape.quadraticCurveTo(w, -h, w, -h + r);
+  shape.lineTo(w, h - r);
+  shape.quadraticCurveTo(w, h, w - r, h);
+  shape.lineTo(-w + r, h);
+  shape.quadraticCurveTo(-w, h, -w, h - r);
+  shape.lineTo(-w, -h + r);
+  shape.quadraticCurveTo(-w, -h, -w + r, -h);
+  const geometry = new THREE.ShapeGeometry(shape, 12);
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, (position.getX(i) + w) / width, (position.getY(i) + h) / height);
+  }
+  return geometry;
 }
 
 /** Copies the visible window of the laid-out page onto the canvas the plane shows. */
 function blit(page) {
-  const { view, full, scroll, span, radius } = page;
+  const { view, full, scroll, span, radius, palette = DEFAULT_PALETTE } = page;
   const ctx = view.getContext('2d');
 
-  // A screen with rounded corners — the tablet's — is clipped to them, and the corners
-  // left clear so the glass shows through; the plane's material is transparent for it.
+  // A screen with rounded corners — the tablet's — is clipped to them. The plane is cut
+  // to the same corners (`roundedPlane()`); the clip keeps the picture's edge there soft.
   ctx.save();
   if (radius) {
     ctx.clearRect(0, 0, view.width, view.height);
@@ -701,7 +835,7 @@ function blit(page) {
     ctx.roundRect(0, 0, view.width, view.height, radius * view.width);
     ctx.clip();
   }
-  ctx.fillStyle = GROUND;
+  ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, view.width, view.height);
   ctx.drawImage(full, 0, scroll, view.width, view.height, 0, 0, view.width, view.height);
 
@@ -712,14 +846,14 @@ function blit(page) {
     const height = view.height * (view.height / full.height);
     const y = (view.height - height) * (scroll / span);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, .06)';
+    ctx.fillStyle = palette.rail ?? 'rgba(255, 255, 255, .06)';
     ctx.fillRect(x, 0, w, view.height);
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = palette.accent;
     ctx.globalAlpha = 0.5;
     ctx.fillRect(x, y, w, height);
     ctx.globalAlpha = 1;
   }
-  if (page.toolbar === 'draw') drawToolbar(ctx, view.width, view.height);
+  if (page.toolbar === 'draw') drawToolbar(ctx, view.width, view.height, palette);
   ctx.restore();
 
   page.texture.needsUpdate = true;
@@ -743,7 +877,7 @@ const TOOLS = [
   { label: 'Layers', glyph: 'layers' },
 ];
 
-function drawToolbar(ctx, W, H) {
+function drawToolbar(ctx, W, H, palette = DEFAULT_PALETTE) {
   const h = W * TOOLBAR_H;
   const top = H - h;
 
@@ -762,11 +896,13 @@ function drawToolbar(ctx, W, H) {
     const cx = x + d / 2;
     ctx.beginPath();
     ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
-    ctx.fillStyle = tool.lit ? '#2f7cf6' : '#2a2d34';
+    ctx.fillStyle = tool.lit ? palette.lit ?? '#2f7cf6' : palette.control ?? '#2a2d34';
     ctx.fill();
 
-    ctx.strokeStyle = '#f2f4f8';
-    ctx.fillStyle = '#f2f4f8';
+    // White on the lit button in either theme.
+    const ink = tool.lit ? '#f2f4f8' : palette.glyph ?? '#f2f4f8';
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
     ctx.lineWidth = d * 0.06;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -774,7 +910,7 @@ function drawToolbar(ctx, W, H) {
 
     ctx.font = `500 ${labelSize}px ${FONT}`;
     ctx.textAlign = 'center';
-    ctx.fillStyle = tool.lit ? '#cfe1ff' : INK_DIM;
+    ctx.fillStyle = tool.lit ? (palette === DEFAULT_PALETTE ? '#cfe1ff' : palette.accent) : palette.dim;
     ctx.fillText(tool.label, cx, cy + d / 2 + labelSize * 1.1);
     ctx.textAlign = 'left';
 
@@ -880,9 +1016,10 @@ function dispose(plane) {
  * known before the canvas exists, and setting a canvas's size wipes what is on it.
  */
 function draw(section, W) {
+  const palette = paletteOf(section);
   const measure = document.createElement('canvas').getContext('2d');
   measure.textBaseline = 'top';
-  const height = Math.max(LONG_EDGE, Math.ceil(flow(measure, section, W)));
+  const height = Math.max(LONG_EDGE, Math.ceil(withLook({ palette }, () => flow(measure, section, W))));
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -890,10 +1027,10 @@ function draw(section, W) {
 
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = GROUND;
+  ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, W, height);
   ctx.textBaseline = 'top';
-  flow(ctx, section, W, true);
+  withLook({ palette }, () => flow(ctx, section, W, true));
 
   return canvas;
 }
@@ -924,14 +1061,14 @@ function flowBody(ctx, section, W, u, pad, paint) {
 
   ctx.font = `500 ${u * SCALE.eyebrow}px ${face}`;
   if (paint) {
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = P.accent;
     ctx.fillText(spaced(section.eyebrow.toUpperCase()), pad, y);
   }
   y += u * SCALE.eyebrow * 2.2 * leading;
 
   ctx.font = `600 ${u * SCALE.title}px ${face}`;
   if (paint) {
-    ctx.fillStyle = INK;
+    ctx.fillStyle = P.ink;
     ctx.fillText(section.title, pad, y);
   }
   y += u * SCALE.title * 1.55 * leading;
@@ -981,7 +1118,7 @@ function body(ctx, list, pad, top, W, u, paint, lead = false) {
   for (const paragraph of list) {
     for (const text of wrap(ctx, paragraph, W - pad * 2)) {
       if (paint) {
-        ctx.fillStyle = lead ? INK : INK_DIM;
+        ctx.fillStyle = lead ? P.ink : P.dim;
         ctx.fillText(text, pad, y);
       }
       y += line;
@@ -1009,7 +1146,7 @@ function jots(ctx, items, pad, top, W, u, paint) {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(lean);
-      ctx.fillStyle = item.done ? INK_FAINT : INK;
+      ctx.fillStyle = item.done ? P.faint : P.ink;
       ctx.fillText(item.text, 0, 0);
       if (item.done) strike(ctx, ctx.measureText(item.text).width, size, item.slant);
       ctx.restore();
@@ -1035,7 +1172,7 @@ function checklist(ctx, groups, pad, top, W, u, paint) {
   groups.forEach((group, g) => {
     ctx.font = `500 ${size * 0.8}px ${face}`;
     if (paint) {
-      ctx.fillStyle = ACCENT;
+      ctx.fillStyle = P.accent;
       ctx.fillText(group.group, pad, y);
     }
     y += line * 0.85;
@@ -1053,7 +1190,7 @@ function checklist(ctx, groups, pad, top, W, u, paint) {
         ctx.translate(pad, y);
         ctx.rotate(seed * 0.01);
         penBox(ctx, 0, size * 0.18, box, seed, done);
-        ctx.fillStyle = done ? INK_DIM : INK;
+        ctx.fillStyle = done ? P.dim : P.ink;
         lines.forEach((part, k) => ctx.fillText(part, box + gap, line * k * 0.9));
         ctx.restore();
       }
@@ -1071,7 +1208,7 @@ function checklist(ctx, groups, pad, top, W, u, paint) {
  */
 function penBox(ctx, x, y, s, seed, ticked) {
   const w = (k) => Math.sin(seed * 5 + k) * s * 0.06;
-  ctx.strokeStyle = INK_DIM;
+  ctx.strokeStyle = P.dim;
   ctx.lineWidth = Math.max(1.5, s * 0.075);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1083,7 +1220,7 @@ function penBox(ctx, x, y, s, seed, ticked) {
   ctx.lineTo(x + w(1), y + w(2) - s * 0.02);
   ctx.stroke();
   if (!ticked) return;
-  ctx.strokeStyle = ACCENT;
+  ctx.strokeStyle = P.accent;
   ctx.lineWidth = Math.max(1.5, s * 0.1);
   ctx.beginPath();
   ctx.moveTo(x + s * 0.2, y + s * 0.5 + w(9));
@@ -1102,7 +1239,7 @@ function strike(ctx, width, size, seed) {
   const from = -size * 0.15;
   const to = width + size * 0.2;
   const steps = 6;
-  ctx.strokeStyle = INK_DIM;
+  ctx.strokeStyle = P.dim;
   ctx.lineWidth = Math.max(1.5, size * 0.055);
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -1128,7 +1265,7 @@ function rows(ctx, items, pad, top, W, u, paint) {
   let y = top;
   for (const item of items) {
     if (paint) {
-      ctx.fillStyle = LINE;
+      ctx.fillStyle = P.line;
       ctx.fillRect(pad, y, width, Math.max(1, u * 0.0015));
     }
     y += meta * 0.8 * leading;
@@ -1137,7 +1274,7 @@ function rows(ctx, items, pad, top, W, u, paint) {
     if (item.meta) {
       ctx.font = `500 ${meta}px ${face}`;
       if (paint) {
-        ctx.fillStyle = ACCENT;
+        ctx.fillStyle = P.accent;
         ctx.fillText(spaced(item.meta.toUpperCase()), pad, y);
       }
       y += meta * 1.4 * leading;
@@ -1146,7 +1283,7 @@ function rows(ctx, items, pad, top, W, u, paint) {
     ctx.font = `500 ${title}px ${face}`;
     for (const text of wrap(ctx, item.title, width)) {
       if (paint) {
-        ctx.fillStyle = INK;
+        ctx.fillStyle = P.ink;
         ctx.fillText(text, pad, y);
       }
       y += line;
@@ -1166,18 +1303,18 @@ function stats(ctx, cells, pad, top, W, u, paint) {
     const y = top + Math.floor(i / 2) * height;
     if (!paint) continue;
 
-    ctx.fillStyle = 'rgba(255, 255, 255, .022)';
+    ctx.fillStyle = P.cell;
     ctx.fillRect(x, y, width, height);
-    ctx.strokeStyle = LINE;
+    ctx.strokeStyle = P.line;
     ctx.lineWidth = Math.max(1, u * 0.0016);
     ctx.strokeRect(x, y, width, height);
 
     ctx.font = `500 ${u * SCALE.label}px ${face}`;
-    ctx.fillStyle = INK_FAINT;
+    ctx.fillStyle = P.faint;
     ctx.fillText(spaced(cells[i].label.toUpperCase()), x + pad * 0.7, y + height * 0.26);
 
     ctx.font = `400 ${u * SCALE.value}px ${face}`;
-    ctx.fillStyle = cells[i].accent ? ACCENT : INK;
+    ctx.fillStyle = cells[i].accent ? P.accent : P.ink;
     ctx.fillText(cells[i].value, x + pad * 0.7, y + height * 0.55);
   }
 
@@ -1193,6 +1330,19 @@ function stats(ctx, cells, pad, top, W, u, paint) {
  * Exported for the Shortcuts window (`stackApp.js`), whose tiles are the same glass.
  */
 export function glass(ctx, x, y, w, h, radius, u) {
+  // A flat palette draws a card the sketch way: a flat fill and a soft rim, no lift.
+  if (P.flat) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, radius);
+    ctx.fillStyle = P.card;
+    ctx.fill();
+    ctx.strokeStyle = P.line;
+    ctx.lineWidth = Math.max(1, u * 0.0016);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, radius);
@@ -1256,7 +1406,7 @@ function skills(ctx, groups, pad, top, W, u, paint) {
     let cursor = y + inset + title * 1.1;
     // The group's own mark, in the accent, ahead of its title; the title steps aside
     // for it whether or not the file has landed, like a chip's slot.
-    const mark = group.icon ? loadIcon(group.icon, ACCENT) : null;
+    const mark = group.icon ? loadIcon(group.icon, P.accent) : null;
     const markSize = title * 1.9;
     const lead = mark ? markSize + title * 0.6 : 0;
     ctx.font = `500 ${title}px ${face}`;
@@ -1272,14 +1422,14 @@ function skills(ctx, groups, pad, top, W, u, paint) {
           x + inset + (markSize - dw) / 2, cursor + title * 0.5 - dh / 2, dw, dh
         );
       }
-      ctx.fillStyle = INK;
+      ctx.fillStyle = P.ink;
       ctx.fillText(spaced(group.title.toUpperCase()), x + inset + lead, cursor);
     }
     cursor += title * 1.8;
     if (group.note) {
       ctx.font = `400 ${note}px ${face}`;
       if (draw) {
-        ctx.fillStyle = INK_DIM;
+        ctx.fillStyle = P.dim;
         ctx.fillText(group.note, x + inset, cursor);
       }
       cursor += note * 2.1;
@@ -1329,7 +1479,7 @@ function chips(ctx, tags, left, top, right, u, paint) {
     const label = tag.name ?? tag;
     // The slot is reserved whether or not the file has landed, so the row a chip sits
     // on does not change when the repaint brings the glyph in.
-    const icon = tag.icon ? loadIcon(tag.icon, INK) : null;
+    const icon = tag.icon ? loadIcon(tag.icon, P.ink) : null;
     const lead = icon ? glyph + after : 0;
     const width = ctx.measureText(label).width + inset * 2 + lead;
     // A chip that would run past the right edge starts the next row instead; one wider
@@ -1354,7 +1504,7 @@ function chips(ctx, tags, left, top, right, u, paint) {
           x + inset + (glyph - dw) / 2, y + (height - dh) / 2, dw, dh
         );
       }
-      ctx.fillStyle = INK;
+      ctx.fillStyle = P.ink;
       ctx.fillText(label, x + inset + lead, y + height * 0.28);
     }
     x += width + gap;
@@ -1366,7 +1516,7 @@ function chips(ctx, tags, left, top, right, u, paint) {
 function heading(ctx, text, pad, top, u, paint) {
   ctx.font = `600 ${u * SCALE.heading}px ${face}`;
   if (paint) {
-    ctx.fillStyle = INK;
+    ctx.fillStyle = P.ink;
     ctx.fillText(text, pad, top);
   }
   return top + u * SCALE.heading * 1.7 * leading;
@@ -1386,12 +1536,12 @@ function dateBadge(ctx, text, left, top, u, paint) {
   if (paint) {
     ctx.beginPath();
     ctx.roundRect(left, top, width, height, height / 2);
-    ctx.fillStyle = ACCENT_TINT;
+    ctx.fillStyle = P.accentTint;
     ctx.fill();
-    ctx.strokeStyle = ACCENT_LINE;
+    ctx.strokeStyle = P.accentLine;
     ctx.lineWidth = Math.max(1, u * 0.0014);
     ctx.stroke();
-    ctx.fillStyle = ACCENT;
+    ctx.fillStyle = P.accent;
     ctx.fillText(text, left + inset, top + height * 0.27);
   }
   return top + height;
@@ -1418,7 +1568,7 @@ function timeline(ctx, items, pad, top, W, u, paint) {
     // and the role held there under it.
     ctx.font = `600 ${u * SCALE.role}px ${face}`;
     if (paint) {
-      ctx.fillStyle = INK;
+      ctx.fillStyle = P.ink;
       ctx.fillText(item.org ?? item.role, left, y);
     }
     y += u * SCALE.role * 1.5;
@@ -1426,7 +1576,7 @@ function timeline(ctx, items, pad, top, W, u, paint) {
     if (item.org) {
       ctx.font = `500 ${u * SCALE.text}px ${face}`;
       if (paint) {
-        ctx.fillStyle = INK_DIM;
+        ctx.fillStyle = P.dim;
         ctx.fillText(item.role, left, y);
       }
       y += u * SCALE.text * 1.9;
@@ -1440,7 +1590,7 @@ function timeline(ctx, items, pad, top, W, u, paint) {
       ctx.font = `400 ${size}px ${face}`;
       const lines = wrap(ctx, item.desc, width);
       if (paint) {
-        ctx.fillStyle = INK_FAINT;
+        ctx.fillStyle = P.faint;
         lines.forEach((text, i) => ctx.fillText(text, left, y + line * i));
       }
       y += line * lines.length + line * 0.35;
@@ -1451,7 +1601,7 @@ function timeline(ctx, items, pad, top, W, u, paint) {
 
     // Drawn last, now that the role's full height is known.
     if (paint) {
-      ctx.fillStyle = LINE;
+      ctx.fillStyle = P.line;
       ctx.fillRect(pad, from, Math.max(1, u * 0.0022), y - from - u * 0.02);
     }
     y += u * 0.05;
@@ -1471,12 +1621,12 @@ function bullets(ctx, points, left, top, width, u, paint) {
   for (const point of points) {
     const lines = wrap(ctx, point, width - inset);
     if (paint) {
-      ctx.fillStyle = INK_FAINT;
+      ctx.fillStyle = P.faint;
       ctx.beginPath();
       ctx.arc(left + size * 0.3, y + size * 0.62, size * 0.14, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = INK_DIM;
+      ctx.fillStyle = P.dim;
       lines.forEach((text, i) => ctx.fillText(text, left + inset, y + line * i));
     }
     y += line * lines.length + line * 0.1;
@@ -1503,9 +1653,9 @@ function cards(ctx, items, pad, top, W, u, paint) {
     if (paint) {
       ctx.beginPath();
       ctx.roundRect(pad, y, width, height, u * 0.018);
-      ctx.fillStyle = 'rgba(255, 255, 255, .022)';
+      ctx.fillStyle = P.cell;
       ctx.fill();
-      ctx.strokeStyle = LINE;
+      ctx.strokeStyle = P.line;
       ctx.lineWidth = Math.max(1, u * 0.0016);
       ctx.stroke();
 
@@ -1526,7 +1676,7 @@ function card(ctx, item, left, top, width, u, paint) {
 
   ctx.font = `600 ${u * SCALE.heading * 0.8}px ${face}`;
   if (paint) {
-    ctx.fillStyle = INK;
+    ctx.fillStyle = P.ink;
     ctx.fillText(item.title, left, y);
   }
   y += u * SCALE.heading * 0.8 * 1.5;
@@ -1539,7 +1689,7 @@ function card(ctx, item, left, top, width, u, paint) {
     ctx.font = `400 ${size}px ${face}`;
     const lines = wrap(ctx, item.desc, width);
     if (paint) {
-      ctx.fillStyle = INK_DIM;
+      ctx.fillStyle = P.dim;
       lines.forEach((text, i) => ctx.fillText(text, left, y + line * i));
     }
     y += line * lines.length;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
-import { darkenScene } from './darkenScene.js';
 import { materialsOf } from './materials.js';
+import { sketchObject, print, printMaterial, onQuad, STYLE } from './sketch.js';
 
 /**
  * The two Apple Pro Display XDRs: the main one on the monitor riser, and a second
@@ -23,18 +23,22 @@ import { materialsOf } from './materials.js';
  */
 
 /**
- * `npm run shrink:parts -- proDisplayXdr --keep <the twelve other materials> --ratio 0.35
- * 512 85 --coarse` took it from 4.65 MB to 565 KB (a whole-model `shrink … 0.35` had
- * stopped at 895 KB). A 0.06 pass gave 494 KB, but the lattice read too coarse.
+ * The display's one model, cut for the sketch theme:
  *
- * Its geometry arrived Draco-compressed already, so the usual compression step had
- * nothing left to take and the saving had to come from elsewhere: the eleven maps were
- * PNGs — two of them 470 KB and 384 KB at only 512x512 — which re-encode to JPEG for a
- * tenth of that. The maps stay at 512, since one of them is the screen picture. Of the
- * 253k triangles, 224k were the lattice on the display's back — two materials,
- * `nssRtVtXVzpjuEl` and `KDNlYFMSPLuuFmB` — facing the wall; those alone are decimated,
- * to 27k, and the bezel, stand, mount and recess keep every triangle the import had.
- * 57k in all.
+ *     npm run shrink:parts -- proDisplayXdr --drop nssRtVtXVzpjuEl,KDNlYFMSPLuuFmB \
+ *       --keep <the twelve other materials> 512 85 --coarse \
+ *       --no-textures --keep-textures YZsKmgdmwlRdfBy
+ *
+ * 4.65 MB to 150 KB. Before the theme it was 565 KB, behind a 149 KB lite shown while it
+ * downloaded; at 150 the placeholder cost more than it saved, so there is only this. The sketch theme paints every
+ * part flat, so only the screen (`YZsKmgdmwlRdfBy`) keeps its maps, at 512 since it is
+ * the picture. Of the 253k triangles, 224k were the 3D lattice on the display's back —
+ * two materials, `nssRtVtXVzpjuEl` and `KDNlYFMSPLuuFmB` — sitting in a plate
+ * (`WMVfKEaOnnOqrKt`) whose holes were a cut-out texture. They are dropped, the plate is
+ * drawn solid and flat, and the holes are printed from the plate's own cells instead
+ * (`holesOf()`, which is why the plate keeps its UVs).
+ * The bezel, stand, mount and recess keep every triangle the import had; 29k in all.
+ * Normals stay too: the ink pass draws its folds from them.
  *
  * The `panel` and `xdr_mount` nodes `PANEL` and `MOUNT` look up by name survive all of
  * it, as does the mount split that `scripts/split-display-mount.py` produced.
@@ -42,19 +46,25 @@ import { materialsOf } from './materials.js';
 export const MODEL_URL = 'models/proDisplayXdr.glb';
 
 /**
- * The placeholder shown while that downloads: the same import with its back lattice
- * dropped and everything else coarsened, 149 KB against 565.
+ * How the sketch theme (`sketch.js`) draws the display. Sizes are in the geometry's own
+ * units, which are centimetres here: the GLB's root node carries the 0.01 that `SCALE`
+ * undoes.
  *
- *     npm run shrink:parts -- proDisplayXdr --out proDisplayXdrLite \
- *       --drop nssRtVtXVzpjuEl,KDNlYFMSPLuuFmB --ratio 0.3 256 75 --coarse
- *
- * The holes on the back are a cut-out texture on a flat plate (`WMVfKEaOnnOqrKt`, MASK);
- * the two dropped materials were the 3D lattice sitting inside them. With those gone,
- * the plate is drawn opaque (`solidify` below) so the back reads as one smooth panel
- * instead of a grid of holes onto the screen's inside. Same nodes, same outer box —
- * whatever measures the display against the riser or hangs off it sees no difference.
+ * - Every piece under 2.5 cm across is dropped: the bolts, the screw heads, the blob of
+ *   a fitting beside the mount. The ports are printed instead (`printBack()`).
+ * - The back plate (`WMVfKEaOnnOqrKt`) becomes one flat quad over the whole back. It was
+ *   a plate cut full of holes, every rim of which inked as a dot, on a surface that is
+ *   flat; the quad also covers the band of shell between its two strips.
+ * - The plate and the shell round it are one part, so their join draws no seam.
  */
-export const LITE_URL = 'models/proDisplayXdrLite.glb';
+const SKETCH_OPTIONS = {
+  minSize: 2.5,
+  flatten: ['WMVfKEaOnnOqrKt'],
+  together: [['WMVfKEaOnnOqrKt', 'MSkMQXmvZdOsszM']],
+};
+
+/** The back plate, which `printBack()` prints on. */
+const BACK = 'WMVfKEaOnnOqrKt';
 
 /** Metres (the model's units) to this scene's centimetres. */
 const SCALE = 100;
@@ -123,23 +133,30 @@ function placeSideDisplay(display) {
 }
 
 /**
- * Loads one display and scales it to the scene — the lite first, so the caller has a
- * display of the right size at once; the full model is fetched behind it and swapped in
- * by `upgrade()` when it lands.
+ * Loads one display, draws it in the sketch theme and scales it to the scene.
  *
  * What comes back is a wrapper group, not the GLB's own scene: the name, scale and
- * position live on it, so the swap underneath changes nothing anyone else holds — the
- * ScreenBar, the cables and the résumé anchors all find `Pro_Display_XDR` by name.
+ * position live on it — the ScreenBar, the cables and the résumé anchors all find
+ * `Pro_Display_XDR` by name.
  */
-async function loadDisplay(parent, name) {
-  const lite = (await loadGLB(LITE_URL)).scene;
-  prepare(lite);
-  solidify(lite);
+export async function loadDisplay(parent, name) {
+  const model = (await loadGLB(MODEL_URL)).scene;
+  prepare(model);
+  solidify(model);
+  // Read before the plate is flattened, which throws its cells away.
+  let plate = null;
+  model.traverse((node) => {
+    if (node.isMesh && materialsOf(node)[0]?.name === BACK) plate = node;
+  });
+  const holes = plate ? holesOf(plate.geometry) : null;
+  sketchObject(model, STYLE.display, SKETCH_OPTIONS);
+  simplifyArm(model);
+  printBack(model, holes);
 
   const display = new THREE.Group();
   display.name = name;
   display.scale.setScalar(SCALE);
-  display.add(lite);
+  display.add(model);
 
   // Parented before measuring: the model root carries an offset, so a box taken
   // while the display is still detached would be in the wrong frame.
@@ -147,14 +164,10 @@ async function loadDisplay(parent, name) {
   display.position.set(0, 0, 0);
   display.updateMatrixWorld(true);
 
-  loadGLB(MODEL_URL)
-    .then((gltf) => upgrade(display, lite, gltf.scene))
-    .catch((error) => console.warn(`[display] full model failed, keeping the lite:`, error));
-
   return display;
 }
 
-/** Shadow flags every mesh of a display carries, lite or full. */
+/** Shadow flags every mesh of a display carries. */
 function prepare(root) {
   root.traverse((node) => {
     if (!node.isMesh) return;
@@ -164,9 +177,9 @@ function prepare(root) {
 }
 
 /**
- * Draws the lite's cut-out materials solid. Its back plate carries the holes as an
- * alpha mask, and with the lattice behind them gone they would open straight onto the
- * inside of the shell.
+ * Draws the cut-out materials solid. The back plate carried its holes as an alpha mask,
+ * and with the lattice behind them gone they would open straight onto the inside of the
+ * shell.
  */
 function solidify(root) {
   root.traverse((node) => {
@@ -180,29 +193,278 @@ function solidify(root) {
   });
 }
 
-/**
- * Puts the full model where the lite stands and takes the lite away.
- *
- * Anything done to the lite's nodes since it loaded — the side display's `panel` has
- * been rolled portrait — is carried across by name: both files come from the same
- * import, so every node in one has its namesake in the other. The tint is applied here
- * too, since the room-wide `darkenScene()` may already have run; it marks what it has
- * touched, so running it on the full display is safe either way round.
- */
-function upgrade(display, lite, full) {
-  prepare(full);
-  full.traverse((node) => {
-    const twin = node.name && lite.getObjectByName(node.name);
-    if (!twin) return;
-    node.position.copy(twin.position);
-    node.quaternion.copy(twin.quaternion);
-    node.scale.copy(twin.scale);
-  });
-  darkenScene(full);
 
-  display.remove(lite);
-  display.add(full);
-  display.updateMatrixWorld(true);
+/**
+ * The arm between the stand and the panel, in its node's own centimetres. Seen from the
+ * side it is a stadium — straight top and bottom, round at the stand end and the panel
+ * end — and it is flat across its width. The bar is `xdr_recess_5`; the model builds the
+ * joint round it from eight more parts (a recess ring, screw heads, sockets, side caps,
+ * end plates).
+ */
+const ARM = { part: 'xdr_recess_5', width: 8.8, thickness: 3.2, from: -14.6, to: -2.8 };
+
+/**
+ * The arm's details after the original, in the same units, all of them printed rather
+ * than modelled: the round mount plate the arm sits in on the panel's back (drawn by
+ * `printBack()`), and on each side face of the arm a border `inset` in from its edge and
+ * the screw at the middle of each round end — a countersunk ring, the flat head in it,
+ * and a hexagon socket (`printArmFaces()`). Modelled, each was a step of a millimetre or
+ * two, and wherever its edge sloped away from the camera the ink lost it: the circles
+ * broke as the view turned. A print reads the same from every side.
+ */
+const JOINT = {
+  plate: { radius: 4.4 },
+  border: { inset: 0.1 },
+  screw: { ring: 0.9, head: 0.6, socket: 0.24 },
+};
+
+/** The arm's long edges, rounded off this far. */
+const ARM_ROUNDING = 0.3;
+
+/**
+ * Draws the arm as the one bar it reads as. Each of the joint's parts is small and
+ * finely faceted, and together they inked as a knot of hatching; the bar alone, its
+ * round ends and rounded long edges smooth enough to draw no facet lines, is the shape a
+ * drawing gives it. The rest of the joint is hidden. Its details are printed on
+ * (`printArmFaces()`).
+ */
+function simplifyArm(model) {
+  const bar = model.getObjectByName(ARM.part);
+  if (!bar) return;
+  const r = ARM.thickness / 2;
+  const half = (ARM.to - ARM.from) / 2 - r;
+  // The bevel rounds the long edges and grows the shape by its size, so the profile
+  // starts that much smaller and the bar keeps the original's outer size.
+  const geometry = new THREE.ExtrudeGeometry(stadium(half, r - ARM_ROUNDING), {
+    depth: ARM.width - ARM_ROUNDING * 2,
+    bevelEnabled: true,
+    bevelThickness: ARM_ROUNDING,
+    bevelSize: ARM_ROUNDING,
+    bevelSegments: 4,
+    curveSegments: 16,
+  });
+  toArmAxes(geometry);
+  geometry.translate(-ARM.width / 2 + ARM_ROUNDING, (ARM.from + ARM.to) / 2, 0);
+  geometry.userData.simplified = true;
+  bar.geometry.dispose();
+  bar.geometry = geometry;
+
+  for (const name of ['xdr_mount', 'xdr_recess']) {
+    model.getObjectByName(name)?.traverse((node) => {
+      if (node.isMesh && node !== bar) node.visible = false;
+    });
+  }
+  printArmFaces(bar, half, r - ARM_ROUNDING);
+}
+
+/** A stadium centred on the origin: straight for `half` each way, round ends of `r`. */
+function stadium(half, r) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-half, -r);
+  shape.lineTo(half, -r);
+  shape.absarc(half, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  shape.lineTo(-half, r);
+  shape.absarc(-half, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+  return shape;
+}
+
+/**
+ * Turns a shape extruded along z into the arm's axes: the shape's x runs along the arm
+ * (y), its y through the arm's thickness (z), and the extrusion across its width (x).
+ */
+function toArmAxes(geometry) {
+  geometry.applyMatrix4(new THREE.Matrix4().set(
+    0, 0, 1, 0,
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 0, 1,
+  ));
+}
+
+/**
+ * Prints the arm's two side faces — the extrusion's caps, whose UVs are the profile's
+ * own centimetres — with the border and the two screws, in a material of their own; the
+ * bar's sides keep the plain paint. `half` and `r` are the cap's straight half-length
+ * and the radius of its round ends.
+ */
+function printArmFaces(bar, half, r) {
+  const width = (half + r) * 2;
+  const height = r * 2;
+  const draw = (ctx) => {
+    // The border, just inside the face's edge.
+    const inset = JOINT.border.inset;
+    ctx.beginPath();
+    ctx.moveTo(-half, -(r - inset));
+    ctx.lineTo(half, -(r - inset));
+    ctx.arc(half, 0, r - inset, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(-half, r - inset);
+    ctx.arc(-half, 0, r - inset, Math.PI / 2, (3 * Math.PI) / 2);
+    ctx.stroke();
+
+    // The screws: ring, head, hexagon socket.
+    const { ring, head, socket } = JOINT.screw;
+    for (const x of [-half, half]) {
+      for (const radius of [ring, head]) {
+        ctx.beginPath();
+        ctx.arc(x, 0, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * socket, Math.sin(a) * socket);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+  };
+  // The caps' UVs run from -width/2 to width/2 across and -r to r up: onto 0…1.
+  const toField = new THREE.Matrix3().set(1 / width, 0, 0.5, 0, 1 / height, 0.5, 0, 0, 1);
+  // The screw's ring and head are 3 mm apart, so its lines stay finer than that.
+  const faces = printMaterial(`#${bar.material.color.getHexString()}`, width, height, draw, { toField, finest: 0.08 });
+  faces.name = bar.material.name;
+  // ExtrudeGeometry's groups: 0 the caps, 1 the sides.
+  bar.material = [faces, bar.material];
+}
+
+/**
+ * Measured off the original model (`tmp/originals/proDisplayXdr.orig.glb`), in the
+ * panel's own centimetres. The band between the two hole areas carries, right of the
+ * mount as seen from behind: the Apple logo, four ports, and the name.
+ */
+const BAND = {
+  logo: new THREE.Vector3(-8.13, -2.73, -0.04),
+  ports: [-11.9, -13.35, -14.8, -16.3],
+  name: -21.2,
+};
+
+/**
+ * The finest the back's lines are drawn, as a half-width in centimetres: neighbouring
+ * holes are 2.8 mm apart, so a line any wider would run them together from afar.
+ */
+const BACK_FINEST = 0.09;
+
+/** A lattice hole's radius against its cell's width: the circle the cell's map draws. */
+const HOLE = 0.44;
+
+/**
+ * The back's lattice, one hole per hexagonal cell of the model's plate: each cell
+ * is a fan round a centre vertex, which its circle map is centred on (UV 1.5, 0.5).
+ * Returns each hole's centre, in the plate's own space, and the cells' width.
+ */
+function holesOf(geometry) {
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const centres = [];
+  for (let i = 0; i < uv.count; i++) {
+    if (Math.abs(uv.getX(i) - 1.5) < 0.01 && Math.abs(uv.getY(i) - 0.5) < 0.01) {
+      centres.push(new THREE.Vector3().fromBufferAttribute(position, i));
+    }
+  }
+  // The cell width: the nearest neighbour across a row.
+  let width = Infinity;
+  for (const c of centres.slice(0, 40)) {
+    for (const d of centres) {
+      const dx = Math.abs(d.x - c.x);
+      if (dx > 0.1 && Math.abs(d.z - c.z) < 0.01) width = Math.min(width, dx);
+    }
+  }
+  return { centres, width: Number.isFinite(width) ? width : 2.28 };
+}
+
+/**
+ * Prints the back in marker, to the original's layout: the lattice holes as ink
+ * circles (where the plate's cells were, see `holesOf()`), and on the band the logo,
+ * the four ports — one Thunderbolt, three USB-C — and the name.
+ */
+function printBack(model, holes = null) {
+  let back = null;
+  model.traverse((node) => {
+    if (node.isMesh && node.material?.name === BACK && node.geometry.userData.quad) back = node;
+  });
+  if (!back) return;
+  const at = (point) => onQuad(back.geometry, point);
+  const band = (x) => at(new THREE.Vector3(x, BAND.logo.y, BAND.logo.z));
+
+  print(back, (ctx) => {
+    if (holes) {
+      const radius = holes.width * HOLE;
+      for (const centre of holes.centres) {
+        const [x, y] = at(centre);
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // The round mount plate the arm sits in, centred on the arm.
+    const [px, py] = at(new THREE.Vector3(0, BAND.logo.y, 0));
+    ctx.beginPath();
+    ctx.arc(px, py, JOINT.plate.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const [lx, ly] = at(BAND.logo);
+    drawAppleLogo(ctx, lx, ly, 2.0);
+
+    BAND.ports.forEach((portX, i) => {
+      const [x, y] = band(portX);
+      // Upright, as the display's ports stand.
+      roundedSlot(ctx, x, y, 0.32, 0.95);
+      if (i === 0) drawBolt(ctx, x, y - 0.95, 0.45);
+    });
+
+    const [nx, ny] = band(BAND.name);
+    ctx.font = '500 1px "Avenir Next", "Helvetica Neue", Helvetica, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Pro Display XDR', nx, ny);
+  }, { finest: BACK_FINEST });
+}
+
+/** A USB-C port: a pill outline, centred on (x, y), its ends round on the short side. */
+function roundedSlot(ctx, x, y, width, height) {
+  const r = Math.min(width, height) / 2;
+  ctx.beginPath();
+  ctx.roundRect(x - width / 2, y - height / 2, width, height, r);
+  ctx.stroke();
+}
+
+/** The Thunderbolt mark: a small lightning bolt, centred on (x, y), `size` tall. */
+function drawBolt(ctx, x, y, size) {
+  const s = size;
+  ctx.beginPath();
+  ctx.moveTo(x + 0.1 * s, y - 0.5 * s);
+  ctx.lineTo(x - 0.25 * s, y + 0.05 * s);
+  ctx.lineTo(x + 0.02 * s, y + 0.05 * s);
+  ctx.lineTo(x - 0.1 * s, y + 0.5 * s);
+  ctx.lineTo(x + 0.25 * s, y - 0.08 * s);
+  ctx.lineTo(x - 0.02 * s, y - 0.08 * s);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** An apple with a bite and a leaf, drawn solid, centred on (x, y), `size` across. */
+function drawAppleLogo(ctx, x, y, size) {
+  ctx.save();
+  ctx.translate(x - size / 2, y - size / 2);
+  ctx.scale(size, size);
+  ctx.beginPath();
+  ctx.moveTo(0.5, 0.3);
+  ctx.bezierCurveTo(0.58, 0.24, 0.8, 0.22, 0.88, 0.37);
+  ctx.quadraticCurveTo(0.7, 0.48, 0.9, 0.64);
+  ctx.bezierCurveTo(0.85, 0.8, 0.74, 0.96, 0.64, 0.96);
+  ctx.bezierCurveTo(0.57, 0.97, 0.55, 0.93, 0.5, 0.93);
+  ctx.bezierCurveTo(0.45, 0.93, 0.43, 0.97, 0.36, 0.96);
+  ctx.bezierCurveTo(0.24, 0.95, 0.1, 0.73, 0.1, 0.56);
+  ctx.bezierCurveTo(0.1, 0.36, 0.26, 0.25, 0.4, 0.27);
+  ctx.bezierCurveTo(0.45, 0.28, 0.47, 0.3, 0.5, 0.3);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0.5, 0.25);
+  ctx.bezierCurveTo(0.49, 0.14, 0.57, 0.05, 0.67, 0.04);
+  ctx.bezierCurveTo(0.68, 0.15, 0.6, 0.24, 0.5, 0.25);
+  ctx.fill();
+  ctx.restore();
 }
 
 /** Sits the display's foot on the riser's top face, at MAIN_DISPLAY_ANCHOR. */
@@ -248,7 +510,7 @@ function standOnRiser(display, riser) {
  * cuts them out; the recess's rim is a circle on the axis the panel turns about, so the
  * hole it leaves in the shell reads the same at any angle.
  */
-function turnPanelPortrait(display) {
+export function turnPanelPortrait(display) {
   const panel = display.getObjectByName(PANEL);
   if (!panel) {
     console.warn(`[display] no "${PANEL}" node to turn portrait`);

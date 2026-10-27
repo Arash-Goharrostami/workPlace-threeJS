@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { buildIphone15Pro } from './iphone15Pro.js';
 import { dressWatchFace } from './watchFace.js';
+import { sketchObject, STYLE } from './sketch.js';
+import { drawWallpaper } from './phoneScreen.js';
+import { onThemeChange } from './theme.js';
 
 /**
  * The four Apple products laid out on the desk in front of the display: an iPad Pro
@@ -14,6 +17,18 @@ import { dressWatchFace } from './watchFace.js';
  *
  * All four are authored in metres, lying flat on y = 0 and centred on their own
  * footprints, so like the other imports they need scaling and seating and no turn.
+ *
+ * The three GLBs are drawn in the sketch theme (`sketch.js`) and were cut for it with
+ *
+ *     npm run shrink:parts -- ipadPro --keep Custom,Metal,Metal_2,Metal_4,Custom_1,Custom_2,Material_17 \
+ *       --ratio 0.3 --no-textures --prune-attributes
+ *     npm run shrink -- appleWatchSe 1024 85 0.5 --no-textures --prune-attributes
+ *     npm run shrink -- applePencil --no-textures --prune-attributes
+ *
+ * 232 → 62 KB, 89 → 28 KB and 29 → 18 KB. Painted flat, none of them reads a map: the
+ * iPad's screen is drawn here and the watch face in `watchFace.js`, each on UVs of its
+ * own making. The iPad's frame and back go to 0.3, its screen, bezel and camera staying
+ * whole; the watch goes to 0.5.
  */
 
 /** Metres (the models' units) to this scene's centimetres. */
@@ -46,20 +61,11 @@ const YAW = {
   pencil: 96,
 };
 
-/**
- * The watch arrives as the silver-and-white model. Its source module repaints it, and
- * so does this one: `aluminium` is the case, the button and the crown, `White` the
- * band's two halves. Everything else it carries — screen, glass, steel — is already
- * dark or metal and stays.
- *
- * The case takes the same anodised black the Magic Mouse and Trackpad wear; the band
- * is a touch lighter and completely unmetallic, because a sport band is rubber and
- * should not borrow a metal's roughness.
- */
-const WATCH_REPAINT = {
-  aluminium: { color: 0x202024, roughness: 0.85, metalness: 0.05 },
-  White: { color: 0x18181a, roughness: 0.8, metalness: 0 },
-};
+/** The iPad's display: the material its screen is drawn on. */
+const IPAD_SCREEN = 'Custom';
+
+/** The drawn wallpaper's long side, in pixels; the short side follows the screen. */
+const IPAD_WALLPAPER = 1024;
 
 export const MODELS = {
   ipad: 'models/ipadPro.glb',
@@ -75,21 +81,19 @@ export async function addDeskApple(parent, deskBox, display) {
   const surfaceY = deskBox.max.y;
 
   const [ipad, pencil, watch, iphone] = await Promise.all([
-    loadGLB(MODELS.ipad),
-    loadGLB(MODELS.pencil),
-    loadGLB(MODELS.watch),
+    loadIpad(),
+    loadPencil(),
+    loadWatch(),
     buildIphone15Pro(),
   ]);
 
   const placed = {
-    ipad: prepare(ipad.scene, 'iPad_Pro'),
-    pencil: prepare(pencil.scene, 'Apple_Pencil'),
-    watch: repaint(prepare(watch.scene, 'Apple_Watch_SE'), WATCH_REPAINT),
+    ipad,
+    pencil,
+    watch,
     // Its own module loads the model and brings it to metres, like the others.
     iphone: prepare(iphone, 'iPhone_15_Pro_Max'),
   };
-  // The face lights up when the Contact section opens — see `resume/index.js`.
-  dressWatchFace(placed.watch);
 
   for (const [key, object] of Object.entries(placed)) {
     // Parented before measuring: each root carries an offset, so a box taken while
@@ -120,28 +124,80 @@ function prepare(object, name, scale = SCALE) {
 }
 
 /**
- * Swaps named materials for new ones. One material per spec, shared by every mesh
- * that used the original, rather than one per mesh.
+ * The iPad Pro in the sketch theme: Space Grey, inked, its screen showing the phone's
+ * wallpaper (`phoneScreen.js`) — drawn again when the device theme changes.
  */
-function repaint(object, specs) {
-  const paints = Object.fromEntries(
-    Object.entries(specs).map(([from, spec]) => {
-      const material = new THREE.MeshStandardMaterial({ name: `watch_${from}`, ...spec });
-      // An authored colour — darkenScene() must not tint it again.
-      material.userData.keepColor = true;
-      return [from, material];
-    })
-  );
-
-  object.traverse((node) => {
-    if (!node.isMesh) return;
-    const swap = (material) => (material && paints[material.name]) || material;
-    node.material = Array.isArray(node.material)
-      ? node.material.map(swap)
-      : swap(node.material);
+export async function loadIpad() {
+  const ipad = prepare((await loadGLB(MODELS.ipad)).scene, 'iPad_Pro');
+  sketchObject(ipad, STYLE.ipad);
+  ipad.traverse((node) => {
+    if (node.isMesh && node.material.name === IPAD_SCREEN) dressIpadScreen(node);
   });
+  return ipad;
+}
 
-  return object;
+/** The Apple Pencil in the sketch theme. */
+export async function loadPencil() {
+  const pencil = prepare((await loadGLB(MODELS.pencil)).scene, 'Apple_Pencil');
+  sketchObject(pencil, STYLE.pencil);
+  return pencil;
+}
+
+/**
+ * The Apple Watch SE in the sketch theme, in black. Its face is dressed after the
+ * paint, so `watchFace.js` swaps the screen's flat paint for its lit one and the screen
+ * is still inked with the rest. The face lights up when the Contact section opens —
+ * see `resume/index.js`.
+ */
+export async function loadWatch() {
+  const watch = prepare((await loadGLB(MODELS.watch)).scene, 'Apple_Watch_SE');
+  sketchObject(watch, STYLE.watch);
+  dressWatchFace(watch);
+  return watch;
+}
+
+/**
+ * Lays the wallpaper on the iPad's screen. The model's own UVs on it wrap several times
+ * over (they mapped a tiled texture), so the screen is given a planar set from its own
+ * box: its two wide axes are the face, the longer of them the wallpaper's height — the
+ * picture is portrait, as on the phone, and the iPad shows it turned.
+ */
+function dressIpadScreen(mesh) {
+  const geometry = mesh.geometry;
+  const position = geometry.attributes.position;
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const size = box.getSize(new THREE.Vector3());
+  const axes = ['x', 'y', 'z'].sort((a, b) => size[b] - size[a]);
+  const [along, across] = axes;
+
+  const uv = new Float32Array(position.count * 2);
+  const get = (axis, i) => position[`get${axis.toUpperCase()}`](i);
+  for (let i = 0; i < position.count; i++) {
+    // Across runs from the max side: from the min side the picture came out mirrored.
+    uv[i * 2] = (box.max[across] - get(across, i)) / size[across];
+    uv[i * 2 + 1] = (get(along, i) - box.min[along]) / size[along];
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+
+  const canvas = document.createElement('canvas');
+  canvas.height = IPAD_WALLPAPER;
+  canvas.width = Math.round(IPAD_WALLPAPER * (size[across] / size[along]));
+  const wallpaper = new THREE.CanvasTexture(canvas);
+  wallpaper.colorSpace = THREE.SRGBColorSpace;
+  const paint = () => {
+    drawWallpaper(canvas);
+    wallpaper.needsUpdate = true;
+  };
+  paint();
+  onThemeChange(paint);
+
+  // Lit by itself at its own colours, like the phone's, so it does not go dark where
+  // the room's lights miss it.
+  const material = new THREE.MeshBasicMaterial({ name: IPAD_SCREEN, map: wallpaper, toneMapped: false });
+  material.userData.keepColor = true;
+  material.userData.sketch = true;
+  mesh.material = material;
 }
 
 /** Sets one piece's underside on the desk top, centred on the given spot. */

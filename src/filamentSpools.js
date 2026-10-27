@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The stack of three filament rolls standing on the floor in front of the desk.
@@ -8,16 +9,18 @@ import { loadGLB } from './gltfLoader.js';
  * out of it into a model of its own:
  *
  *     cp tmp/originals/printer3d.orig.glb public/models/filamentSpools.glb
- *     npm run shrink -- filamentSpools 512 85 --only Filament_Spool_Stack
+ *     npm run shrink -- filamentSpools 256 85 --only Filament_Spool_Stack --no-textures \
+ *       --keep-textures _D_Printer --keep-slots baseColorTexture --prune-attributes
  *
- * 6.32 MB to 132 KB. Two files rather than one so the rolls are a prop in their own
+ * 6.32 MB to about 20 KB (132 KB before the sketch theme). Painted flat like the
+ * printer, the atlas is only read for its tones, so only its colour map stays, at the
+ * printer's 256². Two files rather than one so the rolls are a prop in their own
  * right — a direct child of the room, which is what makes edit mode pick them on their
  * own and move them without dragging the printer along. `printer.js` cuts the same
  * original the other way and documents its half.
  *
- * The maps go to 512 rather than the printer's 1024: the stack shares the printer's
- * material, so it carries its own copy of that atlas, and it is a 22 cm prop against the
- * machine's 70. Reverting is `mv tmp/originals/printer3d.orig.glb` — the two models come
+ * The stack shares the printer's material, so it carries its own copy of that atlas.
+ * Reverting is `mv tmp/originals/printer3d.orig.glb` — the two models come
  * from that one file, so it is the backup for both.
  *
  * Like the printer, the source is authored in centimetres, Y-up and standing on y = 0,
@@ -25,6 +28,9 @@ import { loadGLB } from './gltfLoader.js';
  */
 
 export const MODEL_URL = 'models/filamentSpools.glb';
+
+/** The one material, the printer's atlas, whose tones every part is painted from. */
+const MATERIAL = '_D_Printer';
 
 /**
  * Where the stack stands, in world centimetres — set by hand in edit mode and copied out
@@ -52,6 +58,14 @@ export async function addFilamentSpools(parent) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
+  });
+  // Drawn as the printer is: its atlas only read, for which flat tone of the printer's
+  // palette each triangle takes, with the odd grey spot of grime on the cardboard
+  // flanges — which would read as the frame's white — given its neighbours' tone. The atlas glows (an emissive map), so the sketch must
+  // not take the rolls for a screen and leave them out.
+  sketchObject(spools, STYLE.printer, {
+    byMap: { [MATERIAL]: { palette: STYLE.printer.palette, despeckle: 2 } },
+    keepScreen: false,
   });
 
   parent.add(spools);

@@ -19,8 +19,7 @@
  *
  * A result that came out no
  * smaller than the file it replaces is discarded, so this is safe to run repeatedly and
- * cannot ratchet quality down over successive runs — which matters, because
- * `extract-desk-textures.sh` calls it every time it refreshes the directory.
+ * cannot ratchet quality down over successive runs.
  */
 import fs from 'node:fs';
 import path from 'node:path';

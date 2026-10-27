@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A second set of books on the desk's right: four closed ones among the pile, and one
  * lying open in front of it.
  * Run `npm run convert Books_Set_1` to (re-)import the model, then
- * `npm run shrink booksSet1 1024 75` — the source is six meshes sharing one 2048²
- * cover map that was 1.0 MB of a 1.1 MB file; at 1024² and Draco'd it is 196 KB.
+ *
+ *     npm run shrink -- booksSet1 128 85 --no-textures --keep-textures Book_Mat \
+ *       --keep-slots emissiveTexture --prune-attributes
+ *
+ * — the source is six meshes sharing one 2048² cover map that was 1.0 MB of a 1.1 MB
+ * file. In the sketch theme each face of a book is painted the flat tone its patch of
+ * that map is nearest to on average (`STYLE.booksSet`, `facets`), so the map is only read, and 128² is all
+ * that read needs: 1.13 MB → about 20 KB (196 KB before the theme, at 1024²).
  *
  * The Sketchfab source is one node per book (`Book_1`…`Book_4`, `Open_Book_1`,
  * `Open_Book_2`), each carrying a single mesh, all on the one `Book_Mat` material. Like
@@ -18,6 +25,10 @@ import { loadGLB } from './gltfLoader.js';
  */
 
 export const MODEL_URL = 'models/booksSet1.glb';
+
+/** The open book's node, and the name its pages are painted under (`STYLE.booksSet`). */
+const OPEN_BOOK = 'Open_Book_2';
+const PAGES = 'Book_Pages';
 
 /**
  * The five books used, in world centimetres and degrees, rotation in the editor readout's
@@ -43,13 +54,19 @@ const BOOKS = [
   { name: 'Set_OpenBook_2', node: 'Open_Book_2', across: 20, position: [-50.1, 85.5, -65.7], rotation: [0, 7.6, 0], scale: [1.189, 1.067, 1.196] },
 ];
 
-/** The covers' finish: matte print — no shine, and none of the source's constant maps. */
-const FINISH = { roughness: 0.85, metalness: 0 };
-
 /** Loads the set, splits the books out of it and lays each where it was left. */
 export async function addBooksSet(parent) {
   const gltf = await loadGLB(MODEL_URL);
-  const finished = new Map();
+  // The open book shows two pages of a comic in the atlas, which read as dark stripes
+  // across its curved pages; it is painted as plain paper instead, under its own name.
+  gltf.scene.getObjectByName(OPEN_BOOK)?.traverse((node) => {
+    if (!node.isMesh) return;
+    node.material = node.material.clone();
+    node.material.name = PAGES;
+  });
+  // Sketched once, before the books are pulled apart: each is a mesh of its own, so
+  // each is its own part in the ink, and the copies below carry the paint with them.
+  sketchObject(gltf.scene, STYLE.booksSet, { byMap: { Book_Mat: { palette: STYLE.booksSet.palette, facets: true } } });
   const books = new Map();
 
   for (const spec of BOOKS) {
@@ -63,7 +80,7 @@ export async function addBooksSet(parent) {
       console.warn(`[book set] ${spec.name} stacks on "${spec.stackOn}", which is not placed — skipped`);
       continue;
     }
-    books.set(spec.name, placeBook(parent, isolate(gltf.scene, spec.node, finished), spec, under));
+    books.set(spec.name, placeBook(parent, isolate(gltf.scene, spec.node), spec, under));
   }
 
   return [...books.values()];
@@ -75,7 +92,7 @@ export async function addBooksSet(parent) {
  * and the source's node chain (`Sketchfab_model/…/RootNode/…`) stays intact, which is
  * what keeps the book's own transform right.
  */
-function isolate(scene, keep, finished) {
+function isolate(scene, keep) {
   const copy = scene.clone();
   const stale = [];
   copy.traverse((node) => {
@@ -87,7 +104,6 @@ function isolate(scene, keep, finished) {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = refinish(node.material, finished);
   });
   return copy;
 }
@@ -140,24 +156,4 @@ function placeBook(parent, copy, spec, under = null) {
   book.updateMatrixWorld(true);
 
   return book;
-}
-
-/**
- * Clones the source material once per name with the print finish above. The base
- * colour map stays; the metallic/roughness maps go. And because it is authored,
- * `darkenScene()` is told to leave the material alone.
- */
-function refinish(material, finished) {
-  const known = finished.get(material.name);
-  if (known) return known;
-
-  const copy = material.clone();
-  copy.roughnessMap = null;
-  copy.metalnessMap = null;
-  copy.roughness = FINISH.roughness;
-  copy.metalness = FINISH.metalness;
-  copy.userData.keepColor = true;
-  copy.needsUpdate = true;
-  finished.set(material.name, copy);
-  return copy;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { LOW } from './quality.js';
 import { maxAnisotropy } from './textures.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A composition of picture frames hung on the blank back wall, over the stretch to the
@@ -239,6 +240,16 @@ export async function addWallFrames(parent) {
   for (const spec of HUNG) hang(frames, spec);
   const groups = FRAMES.map((spec) => gather(frames, spec)).filter(Boolean);
   fitWidth(frames);
+
+  // Drawn in the sketch theme: the gold frames and the backing board flat in their own
+  // colours and inked, every print — the certificates, the pack's own art — drawn flat
+  // with its own picture (`keepMaps`), since a page snapped to a few tones is no longer
+  // readable. Names are kept, which `wallFrameFocus.js` picks the prints out by.
+  const printed = new Set();
+  frames.traverse((node) => {
+    if (node.isMesh && node.material?.map) printed.add(node.material.name);
+  });
+  sketchObject(frames, STYLE.own, { keepMaps: [...printed] });
 
   // The transform is world-space and the parent carries an offset of its own.
   frames.rotation.set(...TRANSFORM.rotation.map(THREE.MathUtils.degToRad), 'YXZ');

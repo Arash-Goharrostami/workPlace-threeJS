@@ -13,6 +13,9 @@
     <link rel="preload" href="draco/draco_decoder.wasm" as="fetch" fetchpriority="high" crossorigin />
     <!-- The first two on the load's critical path: the room, and the desk everything
          is placed against. The rest are fetched ahead by `loadModel.js` (`prefetchGLB`). -->
+    <!-- The handwriting the chrome is written in: wanted by the loading text and the
+         welcome card, so it is fetched alongside the cube rather than when CSS asks. -->
+    <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="audio/cubeTurns.mp3" as="fetch" crossorigin />
     <link rel="preload" href="models/workplace.glb" as="fetch" crossorigin />
     <link rel="preload" href="models/desk.glb" as="fetch" crossorigin />
@@ -20,25 +23,92 @@
       name="description"
       content="The workspace of Arash Goharrostami, full-stack developer — a 3D room you can read as a resume."
     />
+    <!-- The theme on <html> before the first paint, read the way `src/theme.js` reads it
+         (the kept choice, else the device), so the chrome never flashes the other one. -->
+    <script>
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem('workplace.theme'); } catch (e) { /* private mode */ }
+        if (theme !== 'dark' && theme !== 'light') {
+          theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
     <style>
+      /* The chrome is drawn like the room (the sketch theme): flat paper-coloured cards
+         outlined in black marker, with a hard ink shadow under them. `--bg` is the room's
+         own paper (`PAPER` in `environment.js`), `--card` the cards laid on it and `--pen`
+         the ink. Light by default, as `theme.js` is. */
       :root {
-        color-scheme: dark;
-        --bg: #0d0f13;
-        --panel: rgba(18, 21, 27, .93);
-        --chrome: rgba(24, 27, 33, .82);
-        --line: #2f3542;
-        --line-soft: #232833;
-        --ink: #e7e9ee;
-        --ink-dim: #98a1b2;
-        --ink-faint: #7d8595;
-        --accent: #6ea8fe;
-        --accent-soft: rgba(110, 168, 254, .14);
+        color-scheme: light;
+        --bg: #ffffff;
+        --card: #ffffff;
+        --card-hover: #f1f2f4;
+        --pen: #0b0c0e;
+        /* Text written on the ink itself — Start, a lit chord, the strong button. */
+        --on-pen: #ffffff;
+        --panel: #ffffff;
+        --chrome: rgba(255, 255, 255, .94);
+        --line: #d3d7de;
+        --line-soft: #e4e7ec;
+        --ink: #16181d;
+        --ink-dim: #2e3440;
+        --ink-faint: #4b5260;
+        --accent: #2f6fd6;
+        --on-accent: #ffffff;
+        --accent-soft: rgba(47, 111, 214, .1);
+        --danger: #c93a3a;
+        /* What holds a line of text off the room where it has no card behind it. */
+        --halo: rgba(255, 255, 255, .95);
         --ease: cubic-bezier(.22, 1, .36, 1);
+        /* Text set straight on the room, with no card behind it, is cut out like a
+           sticker: a solid edge of paper round every letter, then a soft halo, so dark
+           ink still reads on the navy wall and light ink on a lit screen. */
+        --sticker: 2px 0 0 var(--bg), -2px 0 0 var(--bg), 0 2px 0 var(--bg), 0 -2px 0 var(--bg), 1.5px 1.5px 0 var(--bg), -1.5px 1.5px 0 var(--bg), 1.5px -1.5px 0 var(--bg), -1.5px -1.5px 0 var(--bg), 0 0 10px var(--halo);
+        --sticker-bold: 3px 0 0 var(--bg), -3px 0 0 var(--bg), 0 3px 0 var(--bg), 0 -3px 0 var(--bg), 2.2px 2.2px 0 var(--bg), -2.2px 2.2px 0 var(--bg), 2.2px -2.2px 0 var(--bg), -2.2px -2.2px 0 var(--bg), 0 0 14px var(--halo);
+      }
+      /* At night the paper is the room's deep slate and the cards a step lighter; the
+         ink stays black, as the room's outlines do. */
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #1f2226;
+        --card: #2a2d33;
+        --card-hover: #33373e;
+        --pen: #000000;
+        --on-pen: #f3f4f6;
+        --panel: #2a2d33;
+        --chrome: rgba(24, 27, 33, .92);
+        --line: #3a404c;
+        --line-soft: #30353f;
+        --ink: #e7e9ee;
+        --ink-dim: #c8ced8;
+        --ink-faint: #a6adba;
+        --accent: #6ea8fe;
+        --on-accent: #0b1220;
+        --accent-soft: rgba(110, 168, 254, .14);
+        --danger: #ff8080;
+        --halo: rgba(0, 0, 0, .85);
+      }
+      /* The same file `src/fonts.js` hands the canvases; one face, so a bold is the
+         browser's own thickening of it, as on the wall. `block`, not `swap`: the file is
+         preloaded and in long before the block period runs out, so the loading line is
+         held back a moment rather than written first in the sans and swapped. */
+      @font-face {
+        font-family: "Caveat";
+        src: url("fonts/caveat.woff2") format("woff2");
+        font-display: block;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
       body {
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        /* Caveat, the room's own handwriting (the wall, the books, the phone), so the
+           chrome reads as written on the same paper. It runs small against a sans, so
+           every size on the page is about a quarter up on what a sans would want. */
+        font: 18px/1.5 "Caveat", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        /* Caveat comes in one thin weight, and under about 20px its strokes break up;
+           a hairline of the text's own colour round each glyph fills them back in. */
+        -webkit-text-stroke: .3px currentColor;
         color: var(--ink);
         -webkit-font-smoothing: antialiased;
       }
@@ -76,45 +146,32 @@
       }
       /* The card comes up from below, where the cube went. */
       #welcome.opening { transform: translateY(48px); opacity: 0; }
-      #welcome-kicker { margin: 10px 0 0; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
-      #welcome-name { margin: 0; font-size: 26px; line-height: 1.2; letter-spacing: -.01em; font-weight: 600; }
-      #welcome-blurb { margin: 14px 0 0; color: var(--ink-dim); font-size: 13.5px; line-height: 1.65; }
-      /* Start: a white liquid-glass button with rounded corners — frosted, with a bright
-         top edge and a glint, and it lifts a touch under the pointer. */
+      #welcome-kicker { margin: 10px 0 0; font-size: 18px; letter-spacing: .02em; color: var(--ink-faint); }
+      #welcome-name { margin: 0; font-size: 32px; line-height: 1.2; letter-spacing: 0; font-weight: 600; }
+      #welcome-blurb { margin: 14px 0 0; color: var(--ink-dim); font-size: 19px; line-height: 1.65; }
+      /* Start: filled in with the marker, the one solid thing on the card, and it lifts
+         off its shadow under the pointer and presses into it on a click. */
       #welcome-start {
-        position: relative; overflow: hidden; margin-top: 22px; min-width: 140px; padding: 12px 28px;
-        border-radius: 14px; color: #fff; font-weight: 600; letter-spacing: .04em;
-        /* Frosted white, brighter toward the bottom edge. */
-        background: radial-gradient(circle at 50% 120%, rgba(255, 255, 255, .34), rgba(255, 255, 255, .18) 60%, rgba(255, 255, 255, .12));
-        -webkit-backdrop-filter: blur(18px) saturate(180%);
-        backdrop-filter: blur(18px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, .55);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, .6),
-          inset 0 -6px 14px rgba(255, 255, 255, .12),
-          inset 0 0 18px rgba(255, 255, 255, .2),
-          0 10px 30px rgba(0, 0, 0, .35);
-        transition: transform .2s ease, box-shadow .2s ease;
+        margin-top: 22px; min-width: 140px; padding: 12px 28px;
+        border-radius: 14px 12px 15px 11px / 12px 15px 11px 14px;
+        color: var(--on-pen); background: var(--pen); font-weight: 700; letter-spacing: .02em;
+        border: 2px solid var(--pen); box-shadow: 3px 3px 0 var(--accent);
+        transition: transform .15s ease, box-shadow .15s ease;
       }
-      #welcome-start::before {
-        content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-        background: radial-gradient(70px 22px at 25% 0%, rgba(255, 255, 255, .5), transparent 70%);
-      }
-      #welcome-start:hover { background: radial-gradient(circle at 50% 120%, rgba(255, 255, 255, .42), rgba(255, 255, 255, .26) 60%, rgba(255, 255, 255, .18)); transform: translateY(-1px) scale(1.04); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 0 22px rgba(255, 255, 255, .28), 0 14px 36px rgba(255, 255, 255, .18); }
-      #welcome-start:active { transform: scale(.97); }
+      #welcome-start:hover { background: var(--pen); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--accent); }
+      #welcome-start:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--accent); }
 
-      /* The begin screen: the room shows through untouched, the prompt sits low with
-         a shadow behind it, and the rest of the chrome waits until the click. */
+      /* The begin screen: the room shows through untouched, the prompt sits low on a
+         card of its own, and the rest of the chrome waits until the click. */
       #overlay.begin { background: transparent; cursor: pointer; place-content: end center; padding-bottom: 8vh; }
       #overlay.begin #bar-track, #overlay.begin #welcome { display: none; }
       #overlay.begin #overlay-text {
-        display: block; padding: 10px 18px; font-size: 12px; min-height: 1.2em; letter-spacing: .08em; text-transform: uppercase; color: var(--ink);
-        text-shadow: 0 2px 18px rgba(0, 0, 0, .9), 0 0 4px rgba(0, 0, 0, .8);
+        display: block; padding: 10px 18px; font-size: 18px; min-height: 1.2em; letter-spacing: .02em; color: var(--ink);
         transition: padding .5s ease, font-size .5s ease, border-radius .5s ease;
       }
       /* The pill arrives as a point that swells to a circle (`dropIn` in
          `src/droplet.js`), is typed into, then swells to this resting size. */
-      #overlay.begin #overlay-text.grown { padding: 22px 40px; font-size: 16px; border-radius: 999px; }
+      #overlay.begin #overlay-text.grown { padding: 22px 40px; font-size: 20px; border-radius: 999px; }
       /* Until the line is in and the pill has settled, nothing is for clicking: the
          cursor says so, and `overlay.js` ignores the pointer. */
       #overlay.begin:not(.ready) { cursor: default; }
@@ -134,69 +191,40 @@
         48%, 100% { transform: translateX(60%); opacity: 0; }
       }
 
-      /* Liquid glass: the room shows through, blurred and saturated, under a faint white
-         sheen with a bright top edge, a soft inner glow and a glint pooled top-left. Worn
-         by the dock, the menu sheet, the begin prompt and, on a phone, the intro blurb.
-         Tinted towards the page's own dark under the sheen: over the lit desk and its
-         displays the room blurred alone is too light a ground for text. */
-      .glass {
-        position: relative; overflow: hidden; border-radius: 20px;
-        /* Clear glass, structured after `tmp/glass-effects.jpg` but uncoloured: a thin
-           bright rim, a soft glow inside and a fainter one cast outside. */
-        background:
-          linear-gradient(135deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .05) 45%, rgba(255, 255, 255, .12)),
-          rgba(13, 15, 19, .55);
-        -webkit-backdrop-filter: blur(22px) saturate(180%);
-        backdrop-filter: blur(22px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, .4);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, .6),
-          inset 0 -1px 0 rgba(255, 255, 255, .18),
-          inset 0 0 22px rgba(255, 255, 255, .12),
-          0 0 18px rgba(255, 255, 255, .1),
-          0 10px 34px rgba(0, 0, 0, .45);
+      /* A drawn card: flat paper, a black marker outline with corners a little uneven,
+         the way a hand rounds them, and a hard ink shadow under it — the room's own
+         flat paint and ink. Worn by the dock, the menu sheet, the begin prompt, the
+         welcome card, the chord bar, the chess controls and, on a phone, the intro blurb.
+         A pill keeps its own round ends (`.nav-btn` and the rest set them). */
+      .sketch {
+        position: relative; overflow: hidden;
+        border-radius: 22px 18px 24px 17px / 18px 23px 17px 22px;
+        background: var(--card); color: var(--ink);
+        border: 2px solid var(--pen);
+        box-shadow: 3px 3px 0 var(--pen);
       }
-      /* The glints: hot spots pooled at the top-left and bottom-right corners, the way
-         the reference's edges flare where the light catches them. */
-      .glass::before {
-        content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-        background:
-          radial-gradient(90px 40px at 12% 0%, rgba(255, 255, 255, .45), transparent 70%),
-          radial-gradient(70px 30px at 90% 100%, rgba(255, 255, 255, .3), transparent 70%);
-      }
-      .glass > * { position: relative; }
-      /* The blurb is glass only on a phone; on a desktop it is plain text under the name. */
+      /* The ones to press lift off their shadow under the pointer and sink into it. */
+      button.sketch, select.sketch { transition: transform .15s ease, box-shadow .15s ease, background .15s ease, color .2s ease; }
+      button.sketch:hover, select.sketch:hover { background: var(--card-hover); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pen); }
+      button.sketch:active, select.sketch:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--pen); }
+      /* The blurb is a card only on a phone; on a desktop it is plain text under the name. */
       @media (min-width: 761px) {
-        #intro-text.glass { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible; }
-        #intro-text.glass::before { display: none; }
+        #intro-text.sketch { background: none; border: 0; box-shadow: none; overflow: visible; }
       }
       body.begin #intro, body.begin #dock, body.begin #menu { opacity: 0; pointer-events: none; }
-      #overlay-text { letter-spacing: .06em; font-size: 12.5px; color: var(--ink-dim); margin-bottom: 6px; }
-      #overlay.error #overlay-text { color: #ff8080; max-width: 42ch; }
-      /* The bar in the site's own glass (see `.glass`), scaled to a pill: a clear track
-         with a thin bright rim, and a fill of brighter glass with a glint on top. */
+      #overlay-text { letter-spacing: .02em; font-size: 18px; color: var(--ink-dim); margin-bottom: 6px; }
+      #overlay.error #overlay-text { color: var(--danger); max-width: 42ch; }
+      /* The bar drawn the same way, scaled to a pill: an outlined track the marker fills in.
+         The fill sits inset from the outline: run up against it, the two inks met on the
+         curve of each end and left paper slivers between them. */
       #bar-track {
-        width: min(360px, calc(100vw - 88px)); height: 10px; border-radius: 999px;
+        width: min(360px, calc(100vw - 88px)); height: 16px; padding: 2px; border-radius: 999px;
         overflow: hidden; justify-self: center;
-        background:
-          linear-gradient(135deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .04) 45%, rgba(255, 255, 255, .1)),
-          rgba(13, 15, 19, .55);
-        -webkit-backdrop-filter: blur(22px) saturate(180%);
-        backdrop-filter: blur(22px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, .35);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, .5),
-          inset 0 0 12px rgba(255, 255, 255, .1),
-          0 0 14px rgba(255, 255, 255, .08);
+        background: var(--card); border: 2px solid var(--pen); box-shadow: 2px 2px 0 var(--pen);
       }
       #bar {
-        position: relative; height: 100%; width: 0; border-radius: inherit; transition: width .2s ease;
-        background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .28));
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 0 12px rgba(255, 255, 255, .3);
-      }
-      #bar::after {
-        content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-        background: radial-gradient(60px 6px at 30% 0%, rgba(255, 255, 255, .55), transparent 70%);
+        position: relative; height: 100%; width: 0; border-radius: 999px; transition: width .2s ease;
+        background: var(--pen);
       }
       /* Before `main.js` runs nothing can count bytes, so the bar sweeps instead of filling —
          see the inline script under `#overlay`. Dropped by `ui.progress()` on its first call. */
@@ -209,25 +237,23 @@
         position: fixed; left: 40px; top: 46px; z-index: 12; max-width: 60ch;
         transition: opacity .5s ease;
       }
-      #intro h1 { margin: 0 0 14px; font-size: 40px; line-height: 1.06; letter-spacing: -.02em; font-weight: 600; }
-      #intro h1 .first { font-size: 52px; }
+      #intro h1 { margin: 0 0 14px; font-size: 50px; line-height: 1.06; letter-spacing: 0; font-weight: 600; text-shadow: var(--sticker-bold); }
+      #intro h1 .first { font-size: 65px; }
       #intro h1 .first { display: inline-block; }
       #intro h1 .last { display: block; }
-      #intro p { margin: 0; color: var(--ink-dim); font-size: 13.5px; line-height: 1.65; }
-      #intro-hint { margin-top: 16px !important; color: var(--ink-faint) !important; font-size: 12px !important; white-space: nowrap; }
+      #intro p { margin: 0; color: var(--ink-dim); font-size: 19px; line-height: 1.65; text-shadow: var(--sticker); }
+      #intro-hint { margin-top: 16px !important; color: var(--ink-faint) !important; font-size: 18px !important; white-space: nowrap; }
 
-      /* The dock: four glass buttons — Menu, which opens the sheet of sections above it,
-         then Contact, Sound and the view button, icons alone. */
+      /* The dock: five drawn buttons — Menu, which opens the sheet of sections above it,
+         then Contact, Sound, Theme (light/dark) and the view button, icons alone. */
       #dock {
         display: flex; gap: 10px; margin-top: 18px; z-index: 12;
         transition: opacity .5s ease;
       }
       .nav-btn {
         display: inline-flex; align-items: center; gap: 9px; padding: 13px 20px;
-        font: inherit; font-size: 15px; color: var(--ink); cursor: pointer; border-radius: 999px;
-        transition: color .2s ease, border-color .2s ease;
+        font: inherit; font-size: 19px; color: var(--ink); cursor: pointer; border-radius: 999px;
       }
-      .nav-btn:hover { border-color: rgba(255, 255, 255, .7); }
       .nav-btn svg { width: 1.15em; height: 1.15em; flex: none; }
       .nav-btn.is-icon { width: 52px; height: 52px; padding: 0; justify-content: center; }
       .nav-btn.is-icon svg { width: 25px; height: 25px; }
@@ -236,14 +262,14 @@
          Menu pill, then the round buttons springing out of it — is `enterDock` in
          `src/resume/index.js`: it needs the pill's real width, which only layout knows. */
 
-      /* Back, on a phone only: a glass arrow in the top-left corner while a section is
+      /* Back, on a phone only: a drawn arrow in the top-left corner while a section is
          open, for anyone who cannot find the empty room to tap between the prop and the
          sheet. It does what that tap does (see `#back-btn` in `src/resume/index.js`); on a
          desktop the panel has its own way back, so it never shows there. */
       #back-btn { position: fixed; left: 22px; top: 22px; z-index: 13; display: none; }
 
       /* The chord bar: while the camera is down on the guitar (see `src/guitarPlay.js`),
-         a row of glass buttons along the bottom picks what the strings play. */
+         a row of drawn buttons along the bottom picks what the strings play. */
       #chord-bar {
         position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 12;
         display: flex; gap: 2px; padding: 5px; border-radius: 999px;
@@ -255,22 +281,18 @@
          blurb and the view button go, so the dock moves up into the corner they held. */
       body.dock-only #intro h1, body.dock-only #intro-text, body.dock-only #play-btn { display: none; }
       body.dock-only #dock { margin-top: 0; }
-      /* One glass pill of switches: one chord at a time stays lit, and pressing it again
+      /* One drawn pill of switches: one chord at a time is inked in, and pressing it again
          lets go, back to the open strings (see `src/guitarPlay.js`). */
       #chord-bar .chord {
         flex: 1 1 0; min-width: 48px; height: 42px; padding: 0; border: 0;
         display: grid; place-items: center; border-radius: 999px;
-        font: inherit; font-size: 15px; color: var(--ink-dim); background: transparent; cursor: pointer;
+        font: inherit; font-size: 19px; color: var(--ink-dim); background: transparent; cursor: pointer;
         transition: color .2s ease, background .25s ease, box-shadow .25s ease;
       }
       #chord-bar .chord:hover { color: var(--ink); }
-      #chord-bar .chord.is-on {
-        color: #0b1220; font-weight: 600;
-        background: linear-gradient(180deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .72));
-        box-shadow: inset 0 1px 0 #fff, 0 0 14px rgba(255, 255, 255, .45), 0 4px 12px rgba(0, 0, 0, .35);
-      }
+      #chord-bar .chord.is-on { color: var(--on-pen); font-weight: 600; background: var(--pen); }
 
-      /* The menu sheet: the sections, one row each, on glass above the dock. Slides up
+      /* The menu sheet: the sections, one row each, on a card above the dock. Slides up
          from the dock when Menu is pressed. */
       #menu {
         position: absolute; top: 100%; left: 0; margin-top: 8px; z-index: 13; padding: 8px; min-width: 260px;
@@ -285,13 +307,12 @@
       body:has(#menu.is-open) #chess, body:has(#menu.is-open) #chord-bar { opacity: 0; pointer-events: none; }
       .menu-item {
         display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; text-align: left;
-        font: inherit; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer;
-        text-shadow: 0 1px 6px rgba(0, 0, 0, .9);
+        font: inherit; font-size: 19px; font-weight: 500; color: var(--ink); cursor: pointer;
         background: none; border: 0; border-radius: 12px;
         transition: background .15s ease;
       }
-      .menu-item svg { width: 18px; height: 18px; flex: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .8)); }
-      .menu-item:hover, .menu-item:active { background: rgba(255, 255, 255, .1); }
+      .menu-item svg { width: 18px; height: 18px; flex: none; }
+      .menu-item:hover, .menu-item:active { background: var(--card-hover); }
 
       /* ------------------------------------------------------- reading panels */
 
@@ -299,7 +320,7 @@
       .panel {
         position: absolute; right: 0; top: 0; bottom: 0; width: min(540px, 94vw);
         overflow-y: auto; overscroll-behavior: contain; padding: 44px 40px 110px;
-        background: var(--panel); backdrop-filter: blur(16px); border-left: 1px solid var(--line);
+        background: var(--panel); border-left: 2px solid var(--pen);
         transform: translateX(100%); opacity: 0; pointer-events: none;
         transition: transform .55s var(--ease), opacity .45s ease;
       }
@@ -318,69 +339,71 @@
       .panel.is-open > *:nth-child(n+5) { animation-delay: 240ms; }
 
       .panel-eyebrow {
-        margin-bottom: 12px; font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+        margin-bottom: 12px; font-size: 18px; letter-spacing: .02em;
         color: var(--accent);
       }
-      .panel-title { margin: 0 0 22px; font-size: 30px; line-height: 1.12; letter-spacing: -.02em; font-weight: 600; }
-      .panel-text { margin: 0 0 14px; color: var(--ink-dim); font-size: 13.5px; line-height: 1.72; }
+      .panel-title { margin: 0 0 22px; font-size: 38px; line-height: 1.12; letter-spacing: 0; font-weight: 600; }
+      .panel-text { margin: 0 0 14px; color: var(--ink-dim); font-size: 19px; line-height: 1.72; }
       .panel-intro, .panel-footnote, .panel-note {
-        margin: 0 0 18px; color: var(--ink-faint); font-size: 12.5px; line-height: 1.65;
+        margin: 0 0 18px; color: var(--ink-faint); font-size: 18px; line-height: 1.65;
       }
       .panel-footnote, .panel-note { margin: 20px 0 0; }
 
       .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 26px; background: var(--line-soft); border: 1px solid var(--line-soft); }
       .stat-cell { padding: 14px 16px; background: rgba(255, 255, 255, .015); }
-      .stat-label { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
-      .stat-value { margin-top: 5px; font-size: 15px; }
+      .stat-label { font-size: 18px; letter-spacing: .02em; color: var(--ink-faint); }
+      .stat-value { margin-top: 5px; font-size: 19px; }
       .stat-value.is-accent { color: var(--accent); }
 
       .timeline { display: grid; gap: 30px; }
       .timeline-item { padding-left: 18px; border-left: 1px solid var(--line-soft); }
-      .timeline-date { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
-      .timeline-role { margin: 7px 0 3px; font-size: 15.5px; font-weight: 600; }
-      .timeline-org { color: var(--ink-faint); font-size: 12.5px; }
-      .timeline-list { margin: 12px 0 0; padding-left: 17px; color: var(--ink-dim); font-size: 12.5px; line-height: 1.7; }
+      .timeline-date { font-size: 18px; letter-spacing: .02em; color: var(--accent); }
+      .timeline-role { margin: 7px 0 3px; font-size: 19.5px; font-weight: 600; }
+      .timeline-org { color: var(--ink-faint); font-size: 18px; }
+      .timeline-list { margin: 12px 0 0; padding-left: 17px; color: var(--ink-dim); font-size: 18px; line-height: 1.7; }
       .timeline-list li { margin-bottom: 5px; }
 
       .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
       .tag {
-        padding: 3px 9px; font-size: 11px; color: var(--accent);
+        padding: 3px 9px; font-size: 18px; color: var(--accent);
         background: var(--accent-soft); border: 1px solid rgba(110, 168, 254, .22); border-radius: 4px;
       }
 
       .skill-list { display: grid; gap: 20px; }
-      .skill-group-title { margin-bottom: 2px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-faint); }
+      .skill-group-title { margin-bottom: 2px; font-size: 18px; letter-spacing: .02em; color: var(--ink-faint); }
 
       .card-list { display: grid; gap: 14px; }
       .card { padding: 16px 17px; background: rgba(255, 255, 255, .02); border: 1px solid var(--line-soft); border-radius: 8px; }
-      .card-meta { font-size: 11px; letter-spacing: .1em; color: var(--accent); }
-      .card-title { margin: 4px 0 0; font-size: 14.5px; font-weight: 600; }
-      .card-desc { margin: 10px 0 0; color: var(--ink-dim); font-size: 12.5px; line-height: 1.65; }
+      .card-meta { font-size: 18px; letter-spacing: .02em; color: var(--accent); }
+      .card-title { margin: 4px 0 0; font-size: 18px; font-weight: 600; }
+      .card-desc { margin: 10px 0 0; color: var(--ink-dim); font-size: 18px; line-height: 1.65; }
 
       .row-list { display: grid; gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); }
       .row, .meta-row {
         display: flex; gap: 14px; align-items: baseline; padding: 13px 16px;
-        background: rgba(255, 255, 255, .015); color: var(--ink); text-decoration: none; font-size: 13px;
+        background: rgba(255, 255, 255, .015); color: var(--ink); text-decoration: none; font-size: 18px;
       }
       .row { flex-direction: column; gap: 5px; }
-      .row-meta { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+      .row-meta { font-size: 18px; letter-spacing: .02em; color: var(--accent); }
       .row-title { line-height: 1.5; }
-      .meta-label { flex: 0 0 84px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-faint); }
+      .meta-label { flex: 0 0 84px; font-size: 18px; letter-spacing: .02em; color: var(--ink-faint); }
       .meta-row.is-link:hover, .row:hover { background: rgba(110, 168, 254, .07); }
 
       .quote-list { display: grid; gap: 14px; }
       .quote-card { margin: 0; padding: 18px; background: rgba(255, 255, 255, .02); border-left: 2px solid var(--accent); }
-      .quote-text { margin: 0; color: var(--ink-dim); font-size: 13.5px; line-height: 1.7; font-style: italic; }
-      .quote-attrib { margin-top: 11px; font-size: 11.5px; color: var(--ink-faint); }
+      .quote-text { margin: 0; color: var(--ink-dim); font-size: 19px; line-height: 1.7; }
+      .quote-attrib { margin-top: 11px; font-size: 18px; color: var(--ink-faint); }
 
       .btn {
-        display: inline-block; margin-top: 22px; padding: 11px 22px; font: inherit; font-size: 13px;
-        color: #0b1220; text-decoration: none; text-align: center; cursor: pointer;
-        background: var(--accent); border: 0; border-radius: 7px;
+        display: inline-block; margin-top: 22px; padding: 11px 22px; font: inherit; font-size: 18px; font-weight: 600;
+        color: var(--on-accent); text-decoration: none; text-align: center; cursor: pointer;
+        background: var(--accent); border: 2px solid var(--pen); border-radius: 9px 7px 10px 8px;
+        box-shadow: 2px 2px 0 var(--pen); transition: transform .15s ease, box-shadow .15s ease;
       }
-      .btn:hover { background: #86b7ff; }
-      .btn-ghost { color: var(--ink-dim); background: transparent; border: 1px solid var(--line); }
-      .btn-ghost:hover { color: var(--ink); background: rgba(255, 255, 255, .04); }
+      .btn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--pen); }
+      .btn:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--pen); }
+      .btn-ghost { color: var(--ink); background: var(--card); font-weight: 400; }
+      .btn-ghost:hover { background: var(--card-hover); }
 
       /* The question the paper tablet asks — see `src/resume/sheetPrompt.js`. A small
          card over the sheet rather than a sidebar: the CV is read on the prop itself. */
@@ -388,11 +411,11 @@
         position: fixed; left: 50%; top: 50%; z-index: 25; display: none;
         width: min(340px, calc(100vw - 48px)); padding: 22px 24px; box-sizing: border-box;
         transform: translate(-50%, -50%);
-        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-        backdrop-filter: blur(16px); text-align: center;
+        background: var(--card); border: 2px solid var(--pen); border-radius: 16px 13px 17px 12px / 13px 17px 12px 16px;
+        box-shadow: 4px 4px 0 var(--pen); text-align: center;
       }
       #ask.is-open { display: block; }
-      #ask p { margin: 0; color: var(--ink); font-size: 14px; line-height: 1.6; }
+      #ask p { margin: 0; color: var(--ink); font-size: 19px; line-height: 1.6; }
       #ask .btn { margin: 16px 4px 0; }
 
       /* The chess game's card — see `src/chess/game.js`. Pinned to the bottom, out of
@@ -404,21 +427,21 @@
       }
       #chess.is-open { display: flex; }
       #chess p[hidden] { display: none; }
-      /* No card behind it: the line sits straight on the room, with a shadow to hold it
-         off the desk, and the two controls are liquid glass like the dock. */
+      /* No card behind it: the line sits straight on the room, cut out like the name
+         (`--sticker`) to hold it off the desk, and the two controls are drawn like the dock. */
       #chess p {
-        flex: 1; margin: 0; color: var(--ink); font-size: 14px; line-height: 1.5;
-        text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 12px rgba(0, 0, 0, .7);
+        flex: 1; margin: 0; color: var(--ink); font-size: 19px; line-height: 1.5;
+        text-shadow: var(--sticker);
       }
       /* The level and the restart side by side on one line, the same 52px tall as the
          dock's buttons so the two rows read as one set. */
       #chess .controls { display: flex; align-items: center; gap: 10px; }
       #chess select {
-        margin: 0; height: 52px; padding: 0 40px 0 20px; font: inherit; font-size: 15px;
+        margin: 0; height: 52px; padding: 0 40px 0 20px; font: inherit; font-size: 19px;
         color: var(--ink); white-space: nowrap; cursor: pointer; border-radius: 999px;
         appearance: none; -webkit-appearance: none;
       }
-      #chess select option { color: #0b1220; }
+      #chess select option { color: var(--ink); background: var(--card); }
       /* The select's own arrow went with `appearance`; a chevron drawn in its place. */
       #chess .level { position: relative; display: inline-flex; }
       #chess .level::after {
@@ -427,19 +450,19 @@
         transform: translateY(-70%) rotate(45deg);
       }
 
-      /* The "start again?" modal: a glass card over a dimmed room. */
+      /* The "start again?" modal: a drawn card over a dimmed room. */
       #chess-confirm {
         position: fixed; inset: 0; z-index: 40; display: none;
         align-items: center; justify-content: center; padding: 16px;
         background: rgba(0, 0, 0, .45);
       }
       #chess-confirm.is-open { display: flex; }
-      #chess-confirm > .glass { width: min(340px, 100%); padding: 22px 22px 18px; box-sizing: border-box; border-radius: 24px; }
-      #chess-confirm p { margin: 0; color: var(--ink); font-size: 17px; font-weight: 600; }
-      #chess-confirm p.sub { margin-top: 6px; color: var(--ink-dim); font-size: 14px; font-weight: 400; }
+      #chess-confirm > .sketch { width: min(340px, 100%); padding: 22px 22px 18px; box-sizing: border-box; box-shadow: 5px 5px 0 var(--pen); }
+      #chess-confirm p { margin: 0; color: var(--ink); font-size: 21px; font-weight: 600; }
+      #chess-confirm p.sub { margin-top: 6px; color: var(--ink-dim); font-size: 19px; font-weight: 400; }
       #chess-confirm .actions { display: flex; gap: 10px; margin-top: 20px; }
-      #chess-confirm .nav-btn { flex: 1; justify-content: center; padding: 12px 14px; font-size: 14px; }
-      #chess-confirm .nav-btn.is-strong { font-weight: 600; border-color: rgba(255, 255, 255, .8); }
+      #chess-confirm .nav-btn { flex: 1; justify-content: center; padding: 12px 14px; font-size: 19px; }
+      #chess-confirm .nav-btn.is-strong, #chess-confirm .nav-btn.is-strong:hover { font-weight: 600; color: var(--on-pen); background: var(--pen); }
       @media (max-width: 760px) {
         /* Above the dock, which holds the bottom edge on a phone. */
         /* Status over controls, both flush with the dock's left edge. */
@@ -453,7 +476,7 @@
 
       /* The authoring tools ride along in the markup but only appear under `?debug`
          — see `main.js`, which is also what decides whether they are wired at all. */
-      #panel, #editor { display: none; }
+      #panel, #editor { display: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; -webkit-text-stroke: 0; }
       body.is-debug #panel { display: grid; }
       body.is-debug #editor:not([hidden]) { display: grid; }
       body.is-debug #intro, body.is-debug #dock, body.is-debug #menu, body.is-debug #back-btn { display: none; }
@@ -503,8 +526,8 @@
          it (a zero-width panel means no lens offset — see `flight.js`). */
       @media (max-width: 760px) {
         #intro { left: 22px; top: 26px; max-width: calc(100vw - 44px); }
-        #intro h1 { font-size: 42px; }
-        #intro h1 .first { font-size: 56px; }
+        #intro h1 { font-size: 52px; }
+        #intro h1 .first { font-size: 70px; }
         /* While the room is orbited (`body.orbiting`, set in `main.js`) the name draws
            in to one small line — both parts to one size, the surname slid up beside the
            first name — and the blurb slips down and out; both come back once the camera
@@ -512,14 +535,15 @@
            width in its own font size, measured by `main.js` — so it tracks the font as it
            shrinks and lands beside it. A desktop keeps the name and text as they are. */
         #intro h1 .first, #intro h1 .last { transition: font-size .5s ease, transform .5s ease; }
-        body.orbiting #intro h1 .first, body.orbiting #intro h1 .last { font-size: 32px; }
+        body.orbiting #intro h1 .first, body.orbiting #intro h1 .last { font-size: 40px; }
         body.orbiting #intro h1 .last { transform: translate(calc(var(--first-em, 2.4) * 1em + .3em), -1.06em); }
         #intro-text { transition: transform .45s ease, opacity .45s ease; }
         body.orbiting #intro-text { transform: translateY(40px); opacity: 0; pointer-events: none; }
-        /* The blurb leaves the name and sits low, just above the dock, as a glass pane
-           (`.glass`, applied in the markup — on a desktop it is plain text under the name). */
+        /* The blurb leaves the name and sits low, just above the dock, as a drawn card
+           (`.sketch`, applied in the markup — on a desktop it is plain text under the name). */
         #intro-text { position: fixed; left: 22px; right: 22px; bottom: 102px; padding: 14px 16px; }
-        #intro-text p { color: var(--ink); font-size: 15px; text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
+        /* On its own card here, so no sticker edge. */
+        #intro-text p { color: var(--ink); font-size: 19px; text-shadow: none; }
         #intro-hint { margin-top: 8px !important; white-space: normal; color: var(--ink-dim) !important; }
         #dock { position: fixed; left: 22px; right: 22px; bottom: 20px; margin: 0; }
         /* Above the dock, which keeps the bottom edge over the guitar too. */
@@ -531,14 +555,14 @@
            moves up beside the back button, and the menu opens down from it. */
         body.reading #dock { top: 22px; bottom: auto; left: 84px; right: auto; }
         body.reading #menu { top: 84px; bottom: auto; }
-        .menu-item { padding: 13px 16px; font-size: 16px; }
+        .menu-item { padding: 13px 16px; font-size: 20px; }
         .panel {
           top: auto; left: 0; right: 0; width: auto; height: 72vh; padding: 30px 24px 60px;
-          border-left: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+          border-left: 0; border-top: 2px solid var(--pen); border-radius: 18px 15px 0 0;
           transform: translateY(100%);
         }
         .panel.is-open { transform: translateY(0); }
-        .panel-title { font-size: 24px; }
+        .panel-title { font-size: 30px; }
         .stat-grid { grid-template-columns: 1fr; }
       }
 
@@ -550,7 +574,7 @@
   <body>
     <div id="intro">
       <h1><span class="first">Arash</span><span class="last">Goharrostami</span></h1>
-      <div id="intro-text" class="glass">
+      <div id="intro-text" class="sketch">
         <p>
           Full-Stack Developer — web, backend and real-time services. Five years building
           scalable products in TypeScript and Node.js. Tehran, Iran.
@@ -560,12 +584,12 @@
       <!-- Filled from the anchors that resolved, by `src/resume/index.js`. Under the
            text on a desktop; pinned to the bottom of the screen on a phone. -->
       <div id="dock"></div>
-      <div id="menu" class="glass"></div>
+      <div id="menu" class="sketch"></div>
     </div>
     <!-- Outside `#intro`, which is hidden while a section is open — exactly when this
          shows. Glyph filled in by `src/resume/index.js`. -->
     <div id="chord-bar" hidden></div>
-    <button id="back-btn" class="nav-btn is-icon glass" type="button" aria-label="Back" hidden></button>
+    <button id="back-btn" class="nav-btn is-icon sketch" type="button" aria-label="Back" hidden></button>
 
     <!-- Wired by `src/resume/sheetPrompt.js`: shown on a click on the paper tablet's page. -->
     <div id="ask">
@@ -578,8 +602,8 @@
     <div id="chess">
       <p data-status>Your move — you play white</p>
       <div class="controls">
-        <span class="level"><select class="glass" data-level aria-label="The room's level"></select></span>
-        <button class="nav-btn is-icon glass" type="button" data-new aria-label="New game" title="New game">
+        <span class="level"><select class="sketch" data-level aria-label="The room's level"></select></span>
+        <button class="nav-btn is-icon sketch" type="button" data-new aria-label="New game" title="New game">
           <!-- `public/icons/refresh-2-svgrepo-com.svg`, inlined in the ink colour. -->
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M2.5 12C2.5 12.2761 2.72386 12.5 3 12.5C3.27614 12.5 3.5 12.2761 3.5 12H2.5ZM3.5 12C3.5 7.30558 7.30558 3.5 12 3.5V2.5C6.75329 2.5 2.5 6.75329 2.5 12H3.5ZM12 3.5C15.3367 3.5 18.2252 5.4225 19.6167 8.22252L20.5122 7.77748C18.9583 4.65062 15.7308 2.5 12 2.5V3.5Z" fill="currentColor"/>
@@ -593,12 +617,12 @@
 
     <!-- Asked before a game under way is thrown away — see `src/chess/game.js`. -->
     <div id="chess-confirm" role="dialog" aria-modal="true" aria-labelledby="chess-confirm-title">
-      <div class="glass">
+      <div class="sketch">
         <p id="chess-confirm-title">Start a new game?</p>
         <p class="sub">The game in progress will be lost.</p>
         <div class="actions">
-          <button class="nav-btn glass" type="button" data-no>Keep playing</button>
-          <button class="nav-btn glass is-strong" type="button" data-yes>New game</button>
+          <button class="nav-btn sketch" type="button" data-no>Keep playing</button>
+          <button class="nav-btn sketch is-strong" type="button" data-yes>New game</button>
         </div>
       </div>
     </div>
@@ -636,7 +660,7 @@ On a cable: click a point · A adds · X removes</pre>
       <div id="overlay-text">Loading scripts…</div>
       <div id="bar-track" class="indeterminate"><div id="bar"></div></div>
       <!-- Shown in place of the loading text once the room is in — see `ui.welcome()`. -->
-      <div id="welcome" class="glass" hidden>
+      <div id="welcome" class="sketch" hidden>
         <h2 id="welcome-name"></h2>
         <p id="welcome-kicker">Portfolio showcase 2026</p>
         <p id="welcome-blurb">Click Start to begin</p>

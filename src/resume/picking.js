@@ -3,8 +3,8 @@ import * as THREE from 'three';
 /**
  * Makes the props themselves clickable, not just their labels.
  *
- * Hovering a readable prop rims it with light — see `outline.js`, which owns what that
- * looks like — and clicking it opens that section.
+ * Hovering a readable prop is passed on to `outlines.hover()` — a no-op now the blue
+ * rim is gone (see `index.js`) — and clicking it opens that section.
  *
  * The *rim* is recomputed once per rendered frame off the last pointer position, so a
  * fast sweep across the desk costs one cast, not thirty. The *click* casts again on

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Object lab</title>
+    <!--
+      Development only: one prop at a time, without the room. Not one of the pages
+      vite.config.js builds, so it never reaches dist/. Open it at /lab.html, or with
+      `npm run lab`. What it can show is listed in src/lab/objects.js.
+    -->
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+      #stage canvas { display: block; }
+      #panel {
+        position: fixed; top: 12px; left: 12px; width: 240px;
+        padding: 12px 14px; border-radius: 10px;
+        background: rgba(28, 30, 36, 0.88); color: #e8e9ec;
+        font: 13px/1.5 -apple-system, "Helvetica Neue", Helvetica, sans-serif;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+      }
+      #panel h1 { margin: 0 0 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa0ab; }
+      #panel select { width: 100%; margin-bottom: 8px; font: inherit; padding: 4px; border-radius: 6px; }
+      #panel label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+      #stats, #status { margin-top: 8px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #b8bdc7; }
+      #status { color: #8a909b; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="panel">
+      <h1>Object lab</h1>
+      <select id="object" aria-label="Object"></select>
+      <label><input type="checkbox" id="outline" checked /> Ink outline</label>
+      <label><input type="checkbox" id="dark" /> Dark backdrop</label>
+      <label><input type="checkbox" id="wireframe" /> Wireframe</label>
+      <label><input type="checkbox" id="rotate" /> Auto-rotate</label>
+      <div id="stats">–</div>
+      <div id="status"></div>
+    </div>
+    <script type="module" src="/src/lab/main.js"></script>
+  </body>
+</html>

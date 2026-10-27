@@ -112,6 +112,14 @@ function mergeProp(root, users) {
     mesh.castShadow = first.castShadow;
     mesh.receiveShadow = first.receiveShadow;
     mesh.renderOrder = first.renderOrder;
+    // Drawn as the parts were (`sketch.js`): on the ink's layer, as their one part.
+    mesh.layers.mask = first.layers.mask;
+    for (const key of ['sketch', 'sketchPart', 'sketchCreases']) {
+      if (first.userData[key] !== undefined) mesh.userData[key] = first.userData[key];
+    }
+    // What the ink's weight is measured by (`sketchOutline.js`): the prop as a whole.
+    if (first.userData.inkEach) mesh.userData.inkEach = true;
+    if (first.userData.inkFull) mesh.userData.inkFull = first.userData.inkFull;
     root.add(mesh);
 
     for (const { mesh: part } of parts) {
@@ -156,6 +164,11 @@ function bucketKey(mesh) {
     .join(',');
   return [
     mesh.material.uuid,
+    // A sketched part keeps its own ink: only parts of one part, on the same layers,
+    // are folded together (`sketch.js`).
+    mesh.layers.mask,
+    mesh.userData.sketchPart ?? 0,
+    mesh.userData.sketchCreases ?? false,
     mesh.castShadow,
     mesh.receiveShadow,
     mesh.renderOrder,

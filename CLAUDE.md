@@ -80,8 +80,8 @@ for this.
 
 Loose textures under `public/textures/` are `npm run shrink:textures <dir> [maxSize]
 [quality]`, which re-encodes rather than downsamples — the desk's normal maps were 530 KB
-and 448 KB for 1024² images that are under 80 KB at q80. `extract-desk-textures.sh` calls
-it itself, so `npm run textures` cannot put the heavy versions back.
+and 448 KB for 1024² images that are under 80 KB at q80, before the sketch theme drew
+the desk without maps at all.
 
 **Material names are load-bearing.** `src/mouseArea.js` selects the mouse's skin by
 matching `glass_top` / `glass_edges` / `aluminium`, and `src/floorSocket.js` finds its back

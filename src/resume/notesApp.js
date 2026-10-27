@@ -1,4 +1,7 @@
-import { blocks, INK, INK_DIM, INK_FAINT, ACCENT, LINE, FONT, SCALE } from './screen.js';
+import { blocks, withLook, loadIconsFor, SCALE, BEZEL } from './screen.js';
+import { SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { currentTheme, onThemeChange } from '../theme.js';
+import { loadFace } from '../fonts.js';
 import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
 import { FLIGHT_MS, RETURN_MS } from './flight.js';
 
@@ -29,31 +32,102 @@ import { FLIGHT_MS, RETURN_MS } from './flight.js';
 /**
  * Where the window's own edges sit, as fractions of the canvas height.
  *
- * The top is the menu bar's own height plus a hair of gap. It can be taken straight
- * from `desktop.js` because both planes are now seated on the same rectangle — the
- * glass `screenFace()` measures off the panel's front facets — so a fraction of that
- * canvas is the same distance as a fraction of this one. The bottom is a thin margin,
- * only the panel's own edge to clear.
+ * The window meets the menu bar above and the screen's bottom below, with no gap: the
+ * top is the bar's own height, taken straight from `desktop.js` because both planes
+ * are seated on the same rectangle — the glass `screenFace()` measures off the panel's
+ * front facets — so a fraction of that canvas is the same distance as one of this.
  */
-/** The menu bar's own depth plus a hair of gap, in canvas pixels. */
-const insetTop = (W, H) => menuBarHeight(W, H) + H * 0.004;
-const INSET_BOTTOM = 0.008;
+/**
+ * The black rim the window adds above the menu bar and below itself, in canvas pixels.
+ * The picture is set inside the glass by the same share of each side (`BEZEL`), which on
+ * a wide screen leaves the top and bottom margin far thinner than the sides'; this is
+ * the difference, so the bezel reads the same all round. `inset` is the section's share.
+ */
+const rim = (W, H, inset) => Math.round((inset * (W - H)) / (1 - 2 * inset));
+
+/** Where the window's title bar starts: under the rim and the menu bar, in canvas pixels. */
+const insetTop = (W, H, r) => r + menuBarHeight(W, H);
 
 /** How much of the window's width the sidebar takes. */
 const SIDEBAR = 0.285;
 
 /** The title bar's height, as a fraction of the window's — thin, as Notes has it. */
-const BAR = 0.062;
+const BAR = 0.05;
 
 /** One sidebar row's height, the same share of the window however many notes there are. */
 const ROW = 0.115;
 
-/** The window's own greys — Notes in dark mode, a shade off the page's ground. */
-const CHROME = '#282a30';
-const SIDEBAR_BG = '#212329';
-const PANE_BG = '#1c1e23';
-const SELECTED = 'rgba(255, 255, 255, 0.10)';
-const HOVERED = 'rgba(255, 255, 255, 0.045)';
+/**
+ * The window's tones per theme, in the MacBook's style (`stackApp.js`), so the two
+ * screens read as one Mac: Notes' own greys on a dark room, bright neutrals on a light
+ * one, and a soft line rather than the room's black ink. `palette` is what the note's
+ * blocks are drawn in (`withLook()` in `screen.js`): flat cards in place of glass.
+ */
+const TONES = {
+  light: {
+    chrome: '#f6f6f4',
+    sidebar: '#f1f1ef',
+    pane: '#fcfcfb',
+    selected: 'rgba(110, 155, 224, 0.28)',
+    hovered: 'rgba(22, 24, 28, 0.06)',
+    line: 'rgba(22, 24, 28, 0.16)',
+    // See-through, over the wallpaper: a pale wash the dark type still reads on.
+    menu: 'rgba(252, 252, 251, 0.35)',
+    ink: '#16181c',
+    dim: 'rgba(22, 24, 28, 0.62)',
+    faint: 'rgba(22, 24, 28, 0.45)',
+    accent: '#2c5bb3',
+    rail: 'rgba(22, 24, 28, 0.08)',
+    palette: {
+      ink: '#16181c',
+      dim: 'rgba(22, 24, 28, 0.62)',
+      faint: 'rgba(22, 24, 28, 0.45)',
+      accent: '#2c5bb3',
+      accentTint: 'rgba(44, 91, 179, 0.10)',
+      accentLine: 'rgba(44, 91, 179, 0.35)',
+      line: 'rgba(22, 24, 28, 0.16)',
+      ground: '#fcfcfb',
+      cell: 'rgba(22, 24, 28, 0.025)',
+      card: '#ffffff',
+      flat: true,
+    },
+  },
+  dark: {
+    chrome: '#282a30',
+    sidebar: '#212329',
+    pane: '#1c1e23',
+    selected: 'rgba(255, 255, 255, 0.10)',
+    hovered: 'rgba(255, 255, 255, 0.045)',
+    line: 'rgba(255, 255, 255, 0.14)',
+    menu: 'rgba(28, 30, 35, 0.55)',
+    ink: '#f3eee2',
+    dim: 'rgba(243, 238, 226, 0.62)',
+    faint: 'rgba(243, 238, 226, 0.45)',
+    accent: '#8ab4f8',
+    rail: 'rgba(243, 238, 226, 0.08)',
+    palette: {
+      ink: '#f3eee2',
+      dim: 'rgba(243, 238, 226, 0.62)',
+      faint: 'rgba(243, 238, 226, 0.45)',
+      accent: '#8ab4f8',
+      accentTint: 'rgba(138, 180, 248, 0.13)',
+      accentLine: 'rgba(138, 180, 248, 0.35)',
+      line: 'rgba(255, 255, 255, 0.14)',
+      ground: '#1c1e23',
+      cell: 'rgba(255, 255, 255, 0.03)',
+      card: '#26282e',
+      flat: true,
+    },
+  },
+};
+
+/** The look in force for this frame — set at the top of every `render()`. */
+const look = () => TONES[currentTheme()] ?? TONES.light;
+let T = look();
+
+/** The handwritten face the MacBook's window is set in, and how much larger: Caveat runs small. */
+const FONT = SCREEN_FONT;
+const TYPE = 1.18;
 
 /** The traffic lights, in their order across the corner. */
 const LIGHTS = ['#ff5f57', '#febc2e', '#28c840'];
@@ -145,11 +219,12 @@ export function createNotesApp(section, view) {
 
       // The whole canvas, the menu bar's strip included — it is drawn onto this one at
       // the end of the frame.
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, W, H);
+      T = look();
+      ctx.drawImage(wallpaperFor(currentTheme(), W, H), 0, 0);
 
-      const top = insetTop(W, H);
-      const bottom = H * (1 - INSET_BOTTOM);
+      const r = rim(W, H, section.screenInset ?? BEZEL);
+      const top = insetTop(W, H, r);
+      const bottom = H - r;
       const height = bottom - top;
       const barH = height * BAR;
       // Full-bleed with a sidebar, or — on a phone — a portrait window in the middle of
@@ -163,12 +238,13 @@ export function createNotesApp(section, view) {
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(left, top, winW, height, height * 0.028);
+      // Rounded like the MacBook's window, full-screen or shrunk to the phone's.
+      ctx.roundRect(left, top, winW, height, W * 0.009);
       ctx.clip();
 
-      ctx.fillStyle = SIDEBAR_BG;
+      ctx.fillStyle = T.sidebar;
       ctx.fillRect(left, top, sideW, height);
-      ctx.fillStyle = PANE_BG;
+      ctx.fillStyle = T.pane;
       ctx.fillRect(left + sideW, top, winW - sideW, height);
 
       pane = { x: left + sideW, y: top + barH, w: winW - sideW, h: height - barH, span: 0 };
@@ -183,7 +259,7 @@ export function createNotesApp(section, view) {
       // The seam between the two columns, drawn last so neither fill covers it; it goes
       // with the sidebar.
       if (sideW > 0) {
-        ctx.fillStyle = LINE;
+        ctx.fillStyle = T.line;
         ctx.globalAlpha = 1 - e;
         ctx.fillRect(left + sideW, top, Math.max(1, W * 0.0006), height);
         ctx.globalAlpha = 1;
@@ -193,7 +269,18 @@ export function createNotesApp(section, view) {
       // The menu bar last, on this same canvas rather than on a plane of its own: that
       // is what keeps it square with the window under it and stops it running out over
       // the bezel, and it inherits the section plane's flat, unlit material.
-      drawMenuBar(ctx, W, H);
+      drawMenuBar(ctx, W, H, 'Notes', undefined, false, {
+        top: r,
+        fill: T.menu,
+        ink: T.ink,
+        font: FONT,
+        scale: TYPE,
+        rule: T.line,
+      });
+      // The rim above the bar and below the window is bezel, not screen.
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, r);
+      ctx.fillRect(0, H - r, W, r);
     },
 
     /**
@@ -337,12 +424,12 @@ export function createNotesApp(section, view) {
         // to be separated from.
         if (group !== notes[0].group) y += ABOVE;
 
-        ctx.font = `700 ${rowH * 0.25}px ${FONT}`;
-        ctx.fillStyle = INK;
+        ctx.font = `700 ${rowH * 0.25 * TYPE}px ${FONT}`;
+        ctx.fillStyle = T.ink;
         ctx.fillText(group, left + pad, y);
         y += LABEL;
 
-        ctx.fillStyle = LINE;
+        ctx.fillStyle = T.line;
         ctx.fillRect(left + pad, y, w - pad * 2, Math.max(1, u * 0.003));
         y += BELOW;
       }
@@ -354,32 +441,32 @@ export function createNotesApp(section, view) {
       if (note.id === selected || note.id === hovered) {
         ctx.beginPath();
         ctx.roundRect(left + pad * 0.4, y, w - pad * 0.8, rowH, rowH * 0.14);
-        ctx.fillStyle = note.id === selected ? SELECTED : HOVERED;
+        ctx.fillStyle = note.id === selected ? T.selected : T.hovered;
         ctx.fill();
       }
 
       let ty = y + rowH * 0.18;
-      ctx.font = `600 ${rowH * 0.2}px ${FONT}`;
-      ctx.fillStyle = INK;
+      ctx.font = `600 ${rowH * 0.2 * TYPE}px ${FONT}`;
+      ctx.fillStyle = T.ink;
       ctx.fillText(clip(ctx, note.title, w - pad * 2), left + pad, ty);
       ty += rowH * 0.28;
 
       // The date in full ink and the snippet dimmed behind it, on one line — Notes puts
       // when it was written before what it says.
-      ctx.font = `400 ${rowH * 0.17}px ${FONT}`;
+      ctx.font = `400 ${rowH * 0.17 * TYPE}px ${FONT}`;
       const date = `${note.date}  `;
-      ctx.fillStyle = INK;
+      ctx.fillStyle = T.ink;
       ctx.fillText(date, left + pad, ty);
       const dateW = ctx.measureText(date).width;
-      ctx.fillStyle = INK_FAINT;
+      ctx.fillStyle = T.faint;
       ctx.fillText(clip(ctx, note.snippet, w - pad * 2 - dateW), left + pad + dateW, ty);
       ty += rowH * 0.25;
 
       // The folder line, the way Notes names the one a note lives in.
       const mark = rowH * 0.145;
       folderMark(ctx, left + pad, ty + mark * 0.45, mark);
-      ctx.font = `400 ${rowH * 0.155}px ${FONT}`;
-      ctx.fillStyle = INK_FAINT;
+      ctx.font = `400 ${rowH * 0.155 * TYPE}px ${FONT}`;
+      ctx.fillStyle = T.faint;
       ctx.fillText(note.group, left + pad + mark * 1.5, ty);
 
       y += rowH + gap;
@@ -440,41 +527,44 @@ export function createNotesApp(section, view) {
    */
   function layout(note, width) {
     const W = Math.floor(width);
+    const theme = currentTheme();
     const cached = laid.get(note.id);
-    if (cached && cached.width === W) return cached;
+    if (cached && cached.width === W && cached.theme === theme) return cached;
 
     // Type is sized off the pane, not off the panel: the column is under three quarters
     // of the screen, and copy set for the full width lands in it too large. The phone
     // column is narrower still and read filling the viewport, so it gets a bigger share.
-    const u = W * (section.screenScale ?? 1) * (note.id === ALL ? NARROW_TYPE : 1.25);
+    const u = W * (section.screenScale ?? 1) * (note.id === ALL ? NARROW_TYPE : 1.25) * TYPE;
+    const style = { palette: T.palette, face: FONT };
     const pad = u * SCALE.pad;
 
     const measure = document.createElement('canvas').getContext('2d');
     measure.textBaseline = 'top';
     const height = Math.max(
       Math.floor(pane.h),
-      Math.ceil(blocks(measure, note.blocks, pad, pad * 0.8, W, u, false) + pad)
+      Math.ceil(withLook(style, () => blocks(measure, note.blocks, pad, pad * 0.8, W, u, false)) + pad)
     );
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = PANE_BG;
+    ctx.fillStyle = T.pane;
     ctx.fillRect(0, 0, W, height);
     ctx.textBaseline = 'top';
-    blocks(ctx, note.blocks, pad, pad * 0.8, W, u, true);
+    withLook(style, () => blocks(ctx, note.blocks, pad, pad * 0.8, W, u, true));
 
     canvas.span = 0;
+    canvas.theme = theme;
     laid.set(note.id, canvas);
     return canvas;
   }
 
   /** The window's title bar: traffic lights, what is open, and the toolbar glyphs. */
   function drawTitleBar(ctx, left, W, top, h, sideW, e = 0) {
-    ctx.fillStyle = CHROME;
+    ctx.fillStyle = T.chrome;
     ctx.fillRect(left, top, W, h);
-    ctx.fillStyle = LINE;
+    ctx.fillStyle = T.line;
     ctx.fillRect(left, top + h - Math.max(1, h * 0.014), W, Math.max(1, h * 0.014));
 
     const mid = top + h / 2;
@@ -490,11 +580,11 @@ export function createNotesApp(section, view) {
     // it, because it is the one number that says how much there is to read.
     const x = left + h * 2.6;
     ctx.textBaseline = 'middle';
-    ctx.font = `600 ${h * 0.3}px ${FONT}`;
-    ctx.fillStyle = INK;
+    ctx.font = `600 ${h * 0.3 * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.ink;
     ctx.fillText(section.title, x, mid - h * 0.16);
-    ctx.font = `400 ${h * 0.25}px ${FONT}`;
-    ctx.fillStyle = INK_FAINT;
+    ctx.font = `400 ${h * 0.25 * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.faint;
     ctx.fillText(`${notes.length} notes`, x, mid + h * 0.2);
     ctx.textBaseline = 'top';
 
@@ -523,6 +613,25 @@ export function createNotesApp(section, view) {
   // this module has no business knowing about — flagging the texture — and stays a
   // no-op until it does.
   startClock(() => app.repaint());
+
+  /** The palette the note's chips are drawn in, so `screen.js` loads their icons in its inks. */
+  app.palette = () => look().palette;
+
+  // The theme button repaints the window at once — every kept pane was laid out in the
+  // other palette — and again once the chips' icons are in, in their new ink.
+  onThemeChange(() => {
+    laid.clear();
+    app.repaint();
+    loadIconsFor(section, look().palette)?.then(() => {
+      laid.clear();
+      app.repaint();
+    });
+  });
+  // The handwritten face, which a canvas cannot wait for: drawn again once it is in.
+  loadFace('Caveat').then(() => {
+    laid.clear();
+    app.repaint();
+  });
   return app;
 }
 
@@ -536,9 +645,9 @@ function rail(ctx, right, top, height, span, at, full, columnW) {
   const w = columnW * 0.005;
   const x = right - w * 3;
   const h = height * (height / full);
-  ctx.fillStyle = 'rgba(255, 255, 255, .06)';
+  ctx.fillStyle = T.rail;
   ctx.fillRect(x, top, w, height);
-  ctx.fillStyle = ACCENT;
+  ctx.fillStyle = T.accent;
   ctx.globalAlpha = 0.5;
   ctx.fillRect(x, top + (height - h) * (at / span), w, h);
   ctx.globalAlpha = 1;
@@ -612,7 +721,7 @@ function clip(ctx, text, width) {
 /** The small folder under a sidebar row, naming the group the note is in. */
 function folderMark(ctx, x, y, s) {
   ctx.save();
-  ctx.strokeStyle = INK_FAINT;
+  ctx.strokeStyle = T.faint;
   ctx.lineWidth = Math.max(1, s * 0.13);
   ctx.beginPath();
   ctx.moveTo(x, y + s * 0.62);
@@ -630,11 +739,11 @@ function folderMark(ctx, x, y, s) {
 function glyphAa(ctx, x, y, s) {
   ctx.save();
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = INK_DIM;
-  ctx.font = `500 ${s * 1.25}px ${FONT}`;
+  ctx.fillStyle = T.dim;
+  ctx.font = `500 ${s * 1.25 * TYPE}px ${FONT}`;
   ctx.fillText('A', x, y);
   const w = ctx.measureText('A').width;
-  ctx.font = `500 ${s * 0.85}px ${FONT}`;
+  ctx.font = `500 ${s * 0.85 * TYPE}px ${FONT}`;
   ctx.fillText('a', x + w * 1.1, y + s * 0.16);
   ctx.restore();
 }
@@ -642,7 +751,7 @@ function glyphAa(ctx, x, y, s) {
 /** The checklist button: two ticked rules. */
 function glyphList(ctx, x, y, s) {
   ctx.save();
-  ctx.strokeStyle = INK_DIM;
+  ctx.strokeStyle = T.dim;
   ctx.lineWidth = Math.max(1, s * 0.16);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -663,7 +772,7 @@ function glyphList(ctx, x, y, s) {
 /** The share button: a box with an arrow leaving the top of it. */
 function glyphShare(ctx, x, y, s) {
   ctx.save();
-  ctx.strokeStyle = INK_DIM;
+  ctx.strokeStyle = T.dim;
   ctx.lineWidth = Math.max(1, s * 0.14);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

@@ -17,7 +17,7 @@
  *  0. with `--no-textures`, the images are dropped outright — for a model whose materials
  *     are replaced at load time, they are pure download weight;
  *  1. otherwise every embedded image larger than `maxTextureSize` is resampled down to it (Lanczos,
- *     via Pillow — `scripts/extract-wall-texture.py` already leans on the same python),
+ *     via Pillow — `scripts/book-covers.py` already leans on the same python),
  *     re-encoded as JPEG unless it carries alpha, in which case it stays PNG;
  *  2. `@gltf-transform/cli` cleans and compresses the meshes with Draco, and — only when
  *     a simplify ratio is passed — decimates them first.
@@ -139,7 +139,24 @@ if (ktx2) {
  * is all this does; `prune` then collects the orphaned meshes, accessors and the emptied
  * nodes.
  */
+/**
+ * `--positions-only` keeps nothing of each vertex but where it is: normals, UVs, colours
+ * and tangents all go. For a model whose shapes are rebuilt from its geometry at load,
+ * rather than drawn as they come — `chessSet.glb`, whose pieces `src/chess/simplify.js`
+ * measures and turns afresh. It is also what lets `simplify` reach a low ratio there: a
+ * UV or normal seam splits a vertex in two, weld cannot join the halves, and the
+ * decimator will not collapse across the split, so the set stalled near 47 K triangles
+ * whatever ratio was asked for.
+ */
+const positionsOnly = args.includes('--positions-only');
 const onlyAt = args.indexOf('--only');
+/**
+ * `--drop-empty`, with `--only`, also takes the emptied nodes out of the tree rather
+ * than leaving them as bare transforms. For a model whose stripped parts are many and
+ * named by nothing: `workplace.glb`, whose dozens of discarded props were 48 KB of node
+ * JSON once their meshes had gone.
+ */
+const dropEmpty = args.includes('--drop-empty');
 const only = onlyAt >= 0 ? (args[onlyAt + 1] ?? '').split(',').filter(Boolean) : [];
 /**
  * `--size prefix=px,prefix=px` gives the images whose name starts with a prefix a size
@@ -148,19 +165,47 @@ const only = onlyAt >= 0 ? (args[onlyAt + 1] ?? '').split(',').filter(Boolean) :
  * board to play, and at the 512 that suits the pieces its squares went to mush, so
  * `--size Chess_board_baseColor=2048` keeps the board sharp and leaves the pieces be.
  */
+/**
+ * `--keep-textures mat,mat` spares the named materials' maps from `--no-textures`, for a
+ * model painted over at load except for one part: the Pro Display's screen
+ * (`YZsKmgdmwlRdfBy`) still shows its own picture, while the sketch theme paints the
+ * rest flat.
+ */
+/**
+ * `--prune-attributes` lets `prune` drop the vertex attributes no material reads even
+ * with `--no-textures`, which otherwise keeps them all (see `STEPS`). For a model no
+ * code reads UVs from but the maps it keeps: the MacBook's only UVs worth anything are
+ * its screen's, and the rest split vertices at their seams, which stopped the weld and
+ * the decimation and left it larger than before its textures went.
+ */
+const pruneAttributes = args.includes('--prune-attributes');
+const keepTexturesAt = args.indexOf('--keep-textures');
+const keepTextures = keepTexturesAt >= 0 ? (args[keepTexturesAt + 1] ?? '').split(',').filter(Boolean) : [];
+/**
+ * `--keep-slots slot,slot` narrows `--keep-textures` to the named map slots
+ * (`baseColorTexture`, `emissiveTexture`, …): the rest of a kept material's maps go too.
+ * For a bake that is only read at load for its colours — the AirPods Max's, which the
+ * sketch theme paints flat — where its normal and roughness maps show nothing.
+ */
+const keepSlotsAt = args.indexOf('--keep-slots');
+const keepSlots = keepSlotsAt >= 0 ? (args[keepSlotsAt + 1] ?? '').split(',').filter(Boolean) : [];
 const sizesAt = args.indexOf('--size');
 const sizes = (sizesAt >= 0 ? (args[sizesAt + 1] ?? '').split(',') : [])
   .filter(Boolean)
   .map((pair) => pair.split('='))
   .map(([prefix, px]) => ({ prefix, px: Number(px) }));
-const valueAt = new Set([onlyAt, sizesAt].filter((i) => i >= 0).map((i) => i + 1));
+const valueAt = new Set(
+  [onlyAt, sizesAt, keepTexturesAt, keepSlotsAt].filter((i) => i >= 0).map((i) => i + 1)
+);
 const [target, sizeArg = '1024', qualityArg = '85', ratioArg = ''] = args.filter(
   (arg, i) => !arg.startsWith('--') && !valueAt.has(i)
 );
 if (!target) {
   console.error(
     'Usage: shrink-glb.mjs <name|file.glb> [maxTextureSize] [quality] [simplifyRatio] ' +
-    '[--no-textures] [--coarse] [--ktx2] [--only prefix,prefix] [--size prefix=px,prefix=px]'
+    '[--no-textures] [--keep-textures mat,mat] [--keep-slots slot,slot] [--prune-attributes] ' +
+    '[--positions-only] ' +
+    '[--coarse] [--ktx2] [--only prefix,prefix [--drop-empty]] [--size prefix=px,prefix=px]'
   );
   process.exit(1);
 }
@@ -208,12 +253,31 @@ if (dropTextures) {
   const SLOTS = ['normalTexture', 'occlusionTexture', 'emissiveTexture'];
   const PBR_SLOTS = ['baseColorTexture', 'metallicRoughnessTexture'];
   for (const material of json.materials ?? []) {
-    for (const slot of SLOTS) delete material[slot];
+    const kept = keepTextures.includes(material.name);
+    if (kept && !keepSlots.length) continue;
+    const drop = (slot) => !kept || !keepSlots.includes(slot);
+    for (const slot of SLOTS) if (drop(slot)) delete material[slot];
     for (const slot of material.pbrMetallicRoughness ? PBR_SLOTS : []) {
-      delete material.pbrMetallicRoughness[slot];
+      if (drop(slot)) delete material.pbrMetallicRoughness[slot];
     }
   }
-  console.log(`  dropped ${(json.images ?? []).length} textures the materials never use`);
+  console.log(
+    keepTextures.length
+      ? `  dropped the textures of every material but ${keepTextures.join(', ')}`
+      : `  dropped ${(json.images ?? []).length} textures the materials never use`
+  );
+}
+
+
+if (positionsOnly) {
+  for (const mesh of json.meshes ?? []) {
+    for (const primitive of mesh.primitives ?? []) {
+      for (const name of Object.keys(primitive.attributes ?? {})) {
+        if (name !== 'POSITION') delete primitive.attributes[name];
+      }
+    }
+  }
+  console.log('  kept vertex positions only');
 }
 
 if (only.length) {
@@ -241,9 +305,35 @@ if (only.length) {
   console.log(
     `  stripped ${stripped} meshes, keeping ${keep.size} nodes under ${only.join(', ')}`
   );
+
+  if (dropEmpty) {
+    // The stripped nodes themselves, cut out of the tree: every node outside the kept
+    // subtrees that has none of them under it. Their parents' `children` lose them and
+    // `prune` collects them — they only cost JSON, but in a room of hundreds of props
+    // that is most of the file.
+    const holds = new Map();
+    const holdsKept = (index) => {
+      if (holds.has(index)) return holds.get(index);
+      const result = keep.has(index) || (nodes[index]?.children ?? []).some(holdsKept);
+      holds.set(index, result);
+      return result;
+    };
+    let dropped = 0;
+    for (const node of nodes) {
+      if (!node.children) continue;
+      const before = node.children.length;
+      node.children = node.children.filter(holdsKept);
+      dropped += before - node.children.length;
+      if (!node.children.length) delete node.children;
+    }
+    for (const scene of json.scenes ?? []) scene.nodes = (scene.nodes ?? []).filter(holdsKept);
+    console.log(`  dropped ${dropped} emptied subtrees`);
+  }
 }
 
-for (const image of dropTextures ? [] : json.images ?? []) {
+// With maps kept back from --no-textures, every image still goes through: the kept ones
+// need their re-encode, and the rest are about to be pruned whatever this does to them.
+for (const image of dropTextures && !keepTextures.length ? [] : json.images ?? []) {
   if (image.bufferView === undefined) continue;
   const view = views[image.bufferView];
   const start = view.byteOffset ?? 0;
@@ -336,7 +426,7 @@ if (!dropTextures) console.log(`Textures: ${kb(before)} → ${kb(afterTextures)}
 // about a particular model, which is why it is not a default. The error bound is loose
 // enough that the ratio is what actually governs the result.
 const STEPS = [
-  ['prune', ...(dropTextures ? ['--keep-attributes', 'true'] : [])],
+  ['prune', ...(dropTextures && !pruneAttributes ? ['--keep-attributes', 'true'] : [])],
   ['dedup', '--materials', 'false', '--textures', 'false'],
   ['weld'],
   // Run twice when a ratio is asked for. meshoptimizer is greedy: one pass stops at a

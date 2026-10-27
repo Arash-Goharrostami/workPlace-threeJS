@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A pair of dumbbells on the floor in front of the guitar. Run `npm run convert
@@ -10,14 +11,15 @@ import { loadGLB } from './gltfLoader.js';
  * metallic/roughness map. None of it is wanted: the base colours are flat greys with a
  * little grime (RGB 113 and 71 on average), the normals are knurling that is noise
  * from across a room, and the metal maps carry exactly the gleam the pair is asked
- * *not* to have. So every material is replaced at load time (`MATERIALS` below) and
- * the file is shrunk with its maps dropped:
+ * *not* to have. So every material is painted at load time (`STYLE.dumbbells` in
+ * `sketch.js`) and the file is shrunk with its maps dropped:
  *
- *     npm run shrink -- dumbbells 512 85 0.45 --no-textures --coarse
+ *     npm run shrink -- dumbbells 512 85 0.35 --no-textures --coarse --prune-attributes
  *
- * 16.75 MB → 78 KB, 17 k triangles. The ratio is the lossy step — note the shrink's
- * two simplify passes compound, so 0.45 lands nearer 0.1 — and 0.3 left the disks
- * visibly faceted. Material names are load-bearing: that is what `MATERIALS` is keyed
+ * 16.75 MB → 50 KB (78 KB at 0.45, before the sketch theme). The ratio is the lossy
+ * step — note the shrink's two simplify passes compound — and lit, 0.3 left the disks
+ * visibly faceted; painted flat, with only their sharp folds inked, 0.35 keeps them
+ * round. Material names are load-bearing: that is what `STYLE.dumbbells` is keyed
  * on, and why the shrink keeps them (`dedup --materials false`).
  */
 
@@ -43,30 +45,21 @@ const TRANSFORM = {
   rotation: [0, -30.1, 0],
 };
 
-/**
- * What each of the source's materials becomes, by name: painted iron for the bar and
- * handles, rubber for the discs. Matte through and through — no metal, rough as
- * rubber — and authored, so `darkenScene()` is told to leave them alone.
- */
-const MATERIALS = {
-  Base: { colour: 0x6e6e6e },
-  Disks: { colour: 0x3f3f3f },
-};
-const FINISH = { roughness: 0.95, metalness: 0 };
-
 /** Loads the pair, dulls it and lays it on the floor in front of the guitar. */
 export async function addDumbbells(parent, guitar, floor) {
   const gltf = await loadGLB(MODEL_URL);
   const pair = gltf.scene;
   pair.name = 'Dumbbells';
 
-  const finished = new Map();
   pair.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = matte(node.material.name, finished);
   });
+  // Drawn in the sketch theme, by material name (`STYLE.dumbbells`): a steel bar and
+  // charcoal discs, flat and inked. Folds only where the surface turns sharply: the
+  // decimated discs' rounded rims otherwise came out hatched, every facet a line.
+  sketchObject(pair, STYLE.dumbbells, { creasesOnly: true });
 
   // Parented before measuring: the root carries an offset of its own, so a box taken
   // while the pair is still detached would be in the wrong frame.
@@ -119,27 +112,4 @@ function fitWidth(object, width) {
   const widest = Math.max(size.x, size.z);
   if (widest > 1e-6) object.scale.setScalar(width / widest);
   object.updateMatrixWorld(true);
-}
-
-/**
- * The matte replacement for a source material, one per name. A name not in the table
- * gets the bar's grey and a warning, so a re-import that renames something shows up in
- * the console rather than as a missing part.
- */
-function matte(name, finished) {
-  const known = finished.get(name);
-  if (known) return known;
-
-  const spec = MATERIALS[name];
-  if (!spec) console.warn(`[dumbbells] no material for "${name}" — using the bar's grey`);
-  const material = new THREE.MeshStandardMaterial({
-    name: `dumbbell_${name}`,
-    color: (spec ?? MATERIALS.Base).colour,
-    roughness: FINISH.roughness,
-    metalness: FINISH.metalness,
-    envMapIntensity: 0.3,
-  });
-  material.userData.keepColor = true;
-  finished.set(name, material);
-  return material;
 }

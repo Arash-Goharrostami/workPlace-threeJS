@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { maxAnisotropy } from './textures.js';
 import { loadGLB } from './gltfLoader.js';
 import { PANEL } from './proDisplay.js';
-import { loadFace } from './resume/screen.js';
+import { loadFace } from './fonts.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Two sticky notes stuck to the main display's bezel, each with a line in handwriting.
@@ -139,6 +140,9 @@ function makeNote(shape, spec) {
   const note = new THREE.Mesh(geometry, material);
   note.castShadow = true;
   note.receiveShadow = true;
+  // Drawn in the sketch theme: the yellow paper and its handwriting flat and unlit, the
+  // curl inked.
+  sketchObject(note, STYLE.own, { keepMaps: ['sticky_note'] });
   return note;
 }
 

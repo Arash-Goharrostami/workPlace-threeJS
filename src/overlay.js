@@ -109,8 +109,8 @@ export const ui = {
     // A finger taps; a mouse clicks. Pointer type, not screen width, is what tells.
     const touch = window.matchMedia('(pointer: coarse)').matches;
     const message = touch ? 'Tap anywhere to begin' : 'Click anywhere to begin';
-    // Glass only now: under the loading screen's solid backdrop it would be a plain box.
-    text.classList.add('glass');
+    // A card only now: under the loading screen's solid backdrop the text stands alone.
+    text.classList.add('sketch');
     text.classList.remove('grown');
     el.classList.remove('welcome');
     el.classList.add('begin');
@@ -118,12 +118,13 @@ export const ui = {
     // The pill arrives as a droplet (see `droplet.js`): a point in the middle of the
     // screen that swells into a circle — a circle only, the pill's own height across.
     // The line is then typed into it (see `typingPrompt.js`), widening it as it goes,
-    // and once the line is in the pill swells to its resting size. Only then — the
-    // last key struck, the swell settled — is the room open to a click: the overlay
-    // marks itself `ready`, the sheen starts sweeping the pill, and the pointer is
-    // listened to. Until that moment a click is nobody's; the overlay covers the room,
-    // so the camera cannot be dragged either.
-    let ready = false;
+    // and once the line is in the pill swells to its resting size and the overlay marks
+    // itself `ready`, starting the sheen across the pill. A click is taken at any point,
+    // though — during the droplet or mid-sentence too — and skips whatever is left:
+    // nobody should have to watch the line finish to be let in. The overlay covers the
+    // room until then, so the camera cannot be dragged either.
+    let prompt = null;
+    let skipped = false;
     text.textContent = '\u00a0';
     const height = text.offsetHeight;
     text.textContent = '';
@@ -132,14 +133,15 @@ export const ui = {
     text.style.minWidth = `${height}px`;
     text.style.minHeight = `${height}px`;
     dropIn(text, { width: height, height, origin: 'center', overshoot: false }).then(() => {
-      const prompt = typePrompt(text, message);
+      if (skipped) return;
+      prompt = typePrompt(text, message);
       prompt.done.then(() => {
+        if (skipped) return;
         text.style.minWidth = '';
         text.style.minHeight = '';
         text.classList.add('grown');
         text.addEventListener('transitionend', () => {
-          ready = true;
-          el.classList.add('ready');
+          if (!skipped) el.classList.add('ready');
         }, { once: true });
       });
     });
@@ -147,8 +149,10 @@ export const ui = {
     // click is what lifts it.
     return new Promise((resolve) => {
       const onDown = () => {
-        if (!ready) return;
         el.removeEventListener('pointerdown', onDown);
+        // Cut short: the line stops where it is, its pencil with it.
+        skipped = true;
+        prompt?.cancel();
         jiggle(text);
         el.classList.remove('ready');
         document.body.classList.remove('begin');
@@ -168,7 +172,7 @@ export const ui = {
     el.classList.remove('hidden', 'welcome', 'begin', 'ready');
     el.classList.add('error');
     welcome.hidden = true;
-    text.classList.remove('glass', 'grown');
+    text.classList.remove('sketch', 'grown');
     text.style.minWidth = '';
     text.style.minHeight = '';
     text.textContent = message;

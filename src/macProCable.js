@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { buildCable } from './cable.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The Mac Pro's mains lead: a plug in the near strip's end socket, a loop of slack
@@ -135,6 +136,8 @@ function place(parent, model, name, transform) {
     node.castShadow = true;
     node.receiveShadow = true;
   });
+  // Drawn in the sketch theme, flat in that finish and inked, as its cord is.
+  sketchObject(group, STYLE.own);
 
   // Parented before measuring: the part carries its pack's offset, so a box taken
   // while it is still detached would be in the wrong frame.

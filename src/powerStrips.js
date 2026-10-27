@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildCable } from './cable.js';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Two power strips on the floor under the desk's right-hand return, each corded up
@@ -168,6 +169,9 @@ export async function addPowerStrips(parent, floor, outlet) {
     // scene then turns and sets down.
     const model = lift(source, baked);
     repaint(model, STRIP_PAINT);
+    // Drawn in the sketch theme, flat in its own colours and inked; the lit switch is
+    // the one glowing part, and keeps its glow (`keepScreen`).
+    sketchObject(model, STYLE.own);
 
     const strip = new THREE.Group();
     strip.add(model);
@@ -236,6 +240,7 @@ function standInSocket(parent, model, socket, index) {
   const plug = new THREE.Group();
   plug.add(model);
   plug.name = `Wall_plug_${index + 1}`;
+  sketchObject(model, STYLE.own);
   plug.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(...PLUG_BASIS));
   plug.traverse((node) => {
     if (!node.isMesh) return;

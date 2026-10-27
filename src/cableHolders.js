@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Three cable combs clipped to the underside of the desk top, ready for the display
@@ -66,6 +67,9 @@ export async function addCableHolders(parent) {
       node.castShadow = true;
       node.receiveShadow = true;
     });
+    // Drawn in the sketch theme: flat in that matte black, lifted to a charcoal the ink
+    // still shows on (`STYLE.own`). The copies carry the first one's paint with them.
+    sketchObject(holder, STYLE.own);
 
     parent.add(holder);
     return holder;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A Blender-branded coffee mug standing on the left of the desk, in front of the side
@@ -9,11 +10,14 @@ import { loadGLB } from './gltfLoader.js';
  * The Sketchfab source is one mesh of 9.7 k triangles with a base colour, a normal map
  * and a metallic/roughness map, every one of them 2048² for something 10 cm tall. The
  * metal/rough map was stripped out (`npm run strip`, see `scripts/strip-glb-image.mjs`)
- * — a glazed mug's finish is the two constants in `FINISH` — and the rest went through
+ * and the rest went through
  *
- *     npm run shrink -- blenderMug 256 70 0.5 --coarse       2.70 MB → 20 KB
+ *     npm run shrink -- blenderMug 256 70 0.5 --coarse --no-textures \
+ *       --keep-textures M_Blender_Mug_Test --keep-slots baseColorTexture
  *
- * That is 256² maps at q70 and 2.4 k triangles (the ratio is applied twice, so 0.5 lands
+ * for the sketch theme, which paints it flat and reads only its colour map, for the
+ * logo (2.70 MB → about 15 KB; 20 KB with the normal map, before the theme).
+ * That is a 256² map at q70 and 2.4 k triangles (the ratio is applied twice, so 0.5 lands
  * at a quarter), which a smooth cylinder seen from a metre away carries fine; if the rim
  * ever reads faceted, re-run with 0.7. `tmp/originals/blenderMug.orig.glb` is the
  * stripped file the shrink starts from and `blenderMug.full.glb` the untouched source.
@@ -47,8 +51,8 @@ const TRANSFORM = {
   rotation: [0, -14, 0],
 };
 
-/** A glazed ceramic: the maps carry the print, the finish is a mug's — matte-ish, no metal. */
-const FINISH = { roughness: 0.65, metalness: 0 };
+/** The mug's one material, whose map carries the logo. */
+const MUG_MATERIAL = 'M_Blender_Mug_Test';
 
 /**
  * The coffee, in the mug's own pre-scale units (the exporter's centimetres): the inner
@@ -77,12 +81,10 @@ export async function addBlenderMug(parent) {
   const mug = gltf.scene;
   mug.name = 'Blender_mug';
 
-  const finished = new Map();
   mug.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
-    node.material = refinish(node.material, finished);
   });
 
   // Parented before measuring: the exporter's rotations and ×100 sit on nodes of their
@@ -112,25 +114,14 @@ export async function addBlenderMug(parent) {
 
   mug.add(addCoffee());
   mug.updateMatrixWorld(true);
+  // Drawn in the sketch theme, coffee and all: the glaze flat, the logo printed off the
+  // map pixel by pixel (`texel`) so it stays crisp. The steam is sprites, not meshes,
+  // and is left as it is.
+  sketchObject(mug, STYLE.mug, {
+    byMap: { [MUG_MATERIAL]: { texel: true, threshold: 0.5, light: STYLE.mug.logo } },
+  });
 
   return mug;
-}
-
-/**
- * Clones the source material with a mug's finish, once per material, and marks it so
- * `darkenScene()` leaves the print alone. The rough/metal maps are gone from the file;
- * nulling the slots says so.
- */
-function refinish(material, finished) {
-  if (finished.has(material)) return finished.get(material);
-  const copy = material.clone();
-  copy.roughnessMap = null;
-  copy.metalnessMap = null;
-  copy.roughness = FINISH.roughness;
-  copy.metalness = FINISH.metalness;
-  copy.userData.keepColor = true;
-  finished.set(material, copy);
-  return copy;
 }
 
 /**

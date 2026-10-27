@@ -5,7 +5,8 @@
  *     node scripts/shrink-parts.mjs <model> [--drop mat,mat] [--keep mat,mat]
  *                                   [--only node,node] [--drop-nodes node,node]
  *                                   [--ratio r] [maxTextureSize] [quality] [--coarse]
- *                                   [--out name]
+ *                                   [--out name] [--no-textures [--keep-textures mat,mat]]
+ *                                   [--prune-attributes] [--positions-only]
  *
  * A model's parts are told apart by material name, which is the one handle a Sketchfab
  * export reliably has. Each primitive is then one of three things:
@@ -31,8 +32,8 @@
  * dropped. Both run before the material lists.
  *
  * `--out` writes the result as `public/models/<name>.glb` instead of over the model
- * itself, for a second cut of the same import — `proDisplayXdrLite` is the display with
- * its back lattice dropped and the rest coarsened, shown while the real one downloads.
+ * itself, for a second cut of the same import — a coarse placeholder, say, shown while
+ * the real model downloads.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,6 +59,9 @@ const dropNodes = new Set(list('--drop-nodes'));
 const ratio = Number(list('--ratio')[0] ?? 0.5);
 const out = list('--out')[0];
 const coarse = args.includes('--coarse');
+// Handed on to `shrink-glb.mjs`, which does the textures.
+const noTextures = args.includes('--no-textures');
+const keepTextures = list('--keep-textures');
 const [target, sizeArg = '1024', qualityArg = '85'] = args.filter((a) => !a.startsWith('--'));
 
 if (!target) {
@@ -157,6 +161,10 @@ console.log(`× ${ratio}: ${tally.halved.join(', ') || '—'}`);
 // so the real original is never confused with it.
 execFileSync('node', [
   'scripts/shrink-glb.mjs', staged, sizeArg, qualityArg, ...(coarse ? ['--coarse'] : []),
+  ...(noTextures ? ['--no-textures'] : []),
+  ...(keepTextures.length ? ['--keep-textures', keepTextures.join(',')] : []),
+  ...(args.includes('--prune-attributes') ? ['--prune-attributes'] : []),
+  ...(args.includes('--positions-only') ? ['--positions-only'] : []),
 ], { stdio: 'inherit' });
 fs.copyFileSync(staged, file);
 fs.rmSync(staged, { force: true });

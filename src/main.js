@@ -16,6 +16,7 @@ import { setupClickSound } from './clickSound.js';
 import { setupRubiksClick } from './rubiksCube.js';
 import { setupPencilNudge } from './pencilNudge.js';
 import { ui } from './overlay.js';
+import { createSketchOutline } from './sketchOutline.js';
 
 // The room has two modes. By default it is a resume: the props themselves are the
 // interface, and clicking one opens a section. `?debug` swaps that for the authoring tools — the
@@ -119,6 +120,8 @@ controls.autoRotateSpeed = 0.8;
 controls.rotateSpeed = -1;
 
 const environment = setupEnvironment(scene, renderer);
+// The sketch theme's ink, drawn over each frame (see `sketch.js`).
+const outline = createSketchOutline(renderer);
 let stats = null;
 if (DEBUG) {
   import('./debugPanel.js').then(({ setupDebugPanel }) => {
@@ -206,7 +209,9 @@ loadModel({ scene, camera, controls, environment, ui }).then((model) => {
       resolution.start();
       setTimeout(() => {
         // Worked out on the click, not at load, so a phone turned meanwhile gets its own framing.
-        ui.begin().then(() => {
+        // A click may skip the prompt while the descent is still moving the camera; the
+        // intro flight waits for it to land rather than steer against it.
+        ui.begin().then(() => descentLanded).then(() => {
           startPrinter();
           resume.intro(placeView(environment.bounds, camera, introView()));
         });
@@ -251,6 +256,7 @@ function startDescent(box) {
       if (t === 1) {
         controls.enabled = true;
         descent = null;
+        landDescent();
         // Landed on the home view: from here the wheel only goes closer and the orbit
         // no higher than `HIGHEST_POLAR`. Locked now and not before, since the room's
         // limits are applied every frame and either cap set earlier would have hauled
@@ -281,6 +287,9 @@ new ResizeObserver(handleResize).observe(document.body);
 const clock = new THREE.Clock();
 let printer = null;
 let descent = null;
+/** Resolves once the opening descent has reached the home view. */
+let landDescent = null;
+const descentLanded = new Promise((resolve) => { landDescent = resolve; });
 
 // Frame pacing. The scene is never still — the printer's carriage runs and the view
 // leans with the pointer — so it cannot render on demand, but it need not render at the
@@ -359,9 +368,10 @@ renderer.setAnimationLoop(() => {
   resume?.update(dt);
   controls.update();
   renderer.render(scene, camera);
+  outline.render(scene, camera);
   stats?.update();
 });
 
 // Handy for debugging from the browser console. `resume` is filled in once the room
 // has loaded, and stays null in `?debug` mode.
-window.__viewer = { renderer, scene, camera, controls, get resume() { return resume; } };
+window.__viewer = { renderer, scene, camera, controls, outline, get resume() { return resume; } };

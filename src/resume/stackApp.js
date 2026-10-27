@@ -1,5 +1,8 @@
-import { INK, INK_DIM, INK_FAINT, ACCENT, LINE, FONT, loadIcon, glass } from './screen.js';
+import { loadIcon } from './screen.js';
 import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
+import { screenPalette, SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { currentTheme, onThemeChange } from '../theme.js';
+import { loadFace } from '../fonts.js';
 
 /**
  * The stack drawn as **Shortcuts.app** on the MacBook's lid instead of as a page of
@@ -20,6 +23,13 @@ import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
  * tiles are the files in `public/skillsIcon/`, through `loadIcon()`.
  *
  * Each column scrolls on its own: the wheel moves whichever the pointer is over.
+ *
+ * Drawn in the sketch theme, as the phone's screen is (`phoneScreen.js`): flat cards in
+ * the theme's fill with a black ink rim where macOS has liquid glass, the handwritten
+ * face for every word, and light or dark by the room's theme (`theme.js`) — the dock's
+ * button repaints the lid along with the rest of the room. The desktop behind the window
+ * is the phone's wallpaper (`drawWallpaper()`), the MacBook artwork it was drawn after,
+ * in day or night colours; the menu bar is a see-through wash over it, as macOS's is.
  */
 
 /** How much of the window's width the sidebar takes. */
@@ -39,12 +49,88 @@ const TILE = 0.6;
 /** The detail box's height, as a share of the pane's, while a tile is open. */
 const DETAIL = 0.32;
 
-/** The window's own greys — Shortcuts in dark mode, a shade off the page's ground. */
-const CHROME = '#1f2128';
-const SIDEBAR_BG = '#1b1d24';
-const PANE_BG = '#16181e';
-const SELECTED = 'rgba(255, 255, 255, 0.10)';
-const HOVERED = 'rgba(255, 255, 255, 0.045)';
+/** The bezel's colour: the strip above the bar, the notch, and the margin round the window. */
+const BEZEL = '#000000';
+
+/**
+ * The window's own tones per theme, laid over the phone's palette (`screenPalette()`:
+ * ink, dim, the cards' fill and its line): bright neutrals on a light room, and on a
+ * dark one the greys of the Notes window on the monitor (`notesApp.js`), so the two
+ * screens read as one Mac. `card` and `line` are the window's own too — a soft line
+ * rather than the room's black ink, since this is a screen and not a drawing. `faint`
+ * is the quietest type, `accent` the selected row's ink, `wash` the selected row's fill
+ * and the open tile's, `badge` the plate behind a tile's mark.
+ */
+const TONES = {
+  light: {
+    chrome: '#f6f6f4',
+    sidebar: '#f1f1ef',
+    pane: '#fcfcfb',
+    card: '#ffffff',
+    line: 'rgba(22, 24, 28, 0.16)',
+    // See-through, over the wallpaper: a pale wash the dark type still reads on.
+    menu: 'rgba(252, 252, 251, 0.35)',
+    faint: 'rgba(22, 24, 28, 0.45)',
+    accent: '#2c5bb3',
+    wash: 'rgba(110, 155, 224, 0.28)',
+    hovered: 'rgba(22, 24, 28, 0.06)',
+    badge: 'rgba(22, 24, 28, 0.07)',
+    rail: 'rgba(22, 24, 28, 0.08)',
+  },
+  dark: {
+    chrome: '#282a30',
+    sidebar: '#212329',
+    pane: '#1c1e23',
+    // A step off the pane, so a tile still reads as a card on it.
+    card: '#26282e',
+    line: 'rgba(255, 255, 255, 0.14)',
+    menu: 'rgba(28, 30, 35, 0.55)',
+    faint: 'rgba(243, 238, 226, 0.45)',
+    accent: '#8ab4f8',
+    // As Notes selects and hovers a row.
+    wash: 'rgba(255, 255, 255, 0.10)',
+    hovered: 'rgba(255, 255, 255, 0.045)',
+    badge: 'rgba(255, 255, 255, 0.08)',
+    rail: 'rgba(243, 238, 226, 0.08)',
+  },
+};
+
+/** The look in force for this frame — set at the top of every `render()`. */
+let T = look();
+
+function look(theme = currentTheme()) {
+  return { ...screenPalette(theme), ...(TONES[theme] ?? TONES.light) };
+}
+
+/** The handwritten face, and how much larger it is set than the system face was: Caveat runs small. */
+const FONT = SCREEN_FONT;
+const TYPE = 1.18;
+
+/** How far down the lid the menu bar starts, as a share of its height: flush, the lid's edge cut it off. */
+const MENU_TOP = 0.011;
+
+/**
+ * The camera notch's width, as a share of the lid's. The notch is the model's, not the
+ * canvas's — it only reads as one if the canvas is black behind it, which the light
+ * theme's bar is not, so it is painted in black over the bar.
+ */
+const NOTCH = 0.11;
+
+/**
+ * A card the sketch way, in place of a pane of glass: a flat fill, then its edge in ink.
+ * `line` is the ink's width in pixels.
+ */
+function inked(ctx, x, y, w, h, radius, fill, line) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  ctx.strokeStyle = T.line;
+  ctx.lineWidth = line;
+  ctx.stroke();
+}
 
 /** The traffic lights, in their order across the corner. */
 const LIGHTS = ['#ff5f57', '#febc2e', '#28c840'];
@@ -62,10 +148,11 @@ const NARROW = window.matchMedia('(max-width: 760px)');
 const scale = () => (NARROW.matches ? 1 : 0.78);
 const across = () => (NARROW.matches ? 3 : 5);
 
-/** The desktop's ground behind the window — what shows at its rounded corners. */
-const DESKTOP = '#0b0d12';
-/** The window's inset from the lid's edges, as a share of the width. */
-const MARGIN = 0.008;
+/**
+ * The window's inset from the lid's edges, as a share of the width. None: the window
+ * runs to the lid's edges, and only its own rounded corners show the bezel behind.
+ */
+const MARGIN = 0;
 
 export function createStackApp(section, view) {
   const groups = toGroups(section);
@@ -106,6 +193,7 @@ export function createStackApp(section, view) {
 
     /** Draws the whole window. Cheap enough to run per interaction — it is one frame. */
     render() {
+      T = look();
       const ctx = view.getContext('2d');
       const W = view.width;
       const H = view.height;
@@ -121,27 +209,28 @@ export function createStackApp(section, view) {
         ctx.roundRect(0, 0, W, H, radius);
         ctx.clip();
       }
-      ctx.fillStyle = DESKTOP;
-      ctx.fillRect(0, 0, W, H);
+      ctx.drawImage(wallpaperFor(currentTheme(), W, H), 0, 0);
       ctx.textBaseline = 'top';
 
-      // The menu bar's strip is reserved at the top; the window seats under it, a hair
-      // in from the lid's edges, with its own rounded corners — a window on a desktop,
-      // not a page filling the glass.
+      // The menu bar's strip is reserved at the top; the window seats under it and
+      // fills the rest of the lid, edge to edge (see `MARGIN`), keeping its own rounded
+      // corners so it still reads as a window.
       const k = scale();
-      const menu = menuBarHeight(W, H);
+      const menuTop = Math.round(H * MENU_TOP);
+      const menu = menuTop + menuBarHeight(W, H);
       const margin = W * MARGIN;
       const win = { x: margin, y: menu + margin, w: W - margin * 2, h: H - menu - margin * 2 };
+      const ink = Math.max(1.5, W * 0.0016);
       const barH = H * BAR * k;
       const sideW = win.w * SIDEBAR;
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(win.x, win.y, win.w, win.h, W * 0.018);
+      ctx.roundRect(win.x, win.y, win.w, win.h, W * 0.009);
       ctx.clip();
-      ctx.fillStyle = PANE_BG;
+      ctx.fillStyle = T.pane;
       ctx.fillRect(win.x, win.y, win.w, win.h);
-      ctx.fillStyle = SIDEBAR_BG;
+      ctx.fillStyle = T.sidebar;
       ctx.fillRect(win.x, win.y, sideW, win.h);
 
       const body = win.y + barH;
@@ -152,12 +241,28 @@ export function createStackApp(section, view) {
       drawTitleBar(ctx, win, barH, sideW, k);
 
       // The seam between the two columns, drawn last so neither fill covers it.
-      ctx.fillStyle = LINE;
-      ctx.fillRect(win.x + sideW, win.y, Math.max(1, W * 0.0008), win.h);
+      ctx.fillStyle = T.line;
+      ctx.fillRect(win.x + sideW - ink / 2, win.y, ink, win.h);
       ctx.restore();
 
-      // The menu bar last, on this same canvas, inside the lid's rounded clip.
-      drawMenuBar(ctx, W, H, 'Shortcuts', MENUS, true);
+      // The menu bar last, on this same canvas, inside the lid's rounded clip — pushed
+      // down off the lid's edge, which cut it off when it sat flush.
+      drawMenuBar(ctx, W, H, 'Shortcuts', MENUS, true, {
+        top: menuTop,
+        fill: T.menu,
+        ink: T.ink,
+        font: FONT,
+        scale: TYPE,
+        rule: T.line,
+      });
+      // Above the bar is bezel, not screen; and the notch is black in either theme.
+      ctx.fillStyle = BEZEL;
+      ctx.fillRect(0, 0, W, menuTop);
+      const notchW = W * NOTCH;
+      const notchR = menu * 0.35;
+      ctx.beginPath();
+      ctx.roundRect((W - notchW) / 2, -notchR, notchW, menu + notchR, notchR);
+      ctx.fill();
       ctx.restore();
     },
 
@@ -259,8 +364,8 @@ export function createStackApp(section, view) {
 
     let y = top + rowH * 0.5 - sideScroll;
 
-    ctx.font = `600 ${rowH * 0.28}px ${FONT}`;
-    ctx.fillStyle = INK_FAINT;
+    ctx.font = `600 ${(rowH * 0.28) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.faint;
     ctx.fillText('Library', left + pad, y);
     y += rowH * 0.6;
 
@@ -269,22 +374,26 @@ export function createStackApp(section, view) {
 
       const on = group.id === selected;
       if (on || group.id === hovered) {
-        ctx.beginPath();
-        ctx.roundRect(left + pad * 0.45, y, w - pad * 0.9, rowH, rowH * 0.18);
-        ctx.fillStyle = on ? SELECTED : HOVERED;
-        ctx.fill();
+        const box = [left + pad * 0.45, y, w - pad * 0.9, rowH, rowH * 0.18];
+        if (on) inked(ctx, ...box, T.wash, Math.max(1.5, view.width * 0.0014));
+        else {
+          ctx.beginPath();
+          ctx.roundRect(...box);
+          ctx.fillStyle = T.hovered;
+          ctx.fill();
+        }
       }
 
-      const ink = on ? ACCENT : INK;
+      const ink = on ? T.accent : T.ink;
       const icon = group.icon ? loadIcon(group.icon, ink) : null;
       if (icon?.image) drawIcon(ctx, icon, left + pad, y + (rowH - mark) / 2, mark);
 
-      ctx.font = `500 ${rowH * 0.34}px ${FONT}`;
+      ctx.font = `500 ${(rowH * 0.34) * TYPE}px ${FONT}`;
       ctx.fillStyle = ink;
       const count = String(group.tags.length);
-      ctx.font = `400 ${rowH * 0.3}px ${FONT}`;
+      ctx.font = `400 ${(rowH * 0.3) * TYPE}px ${FONT}`;
       const countW = ctx.measureText(count).width;
-      ctx.font = `500 ${rowH * 0.34}px ${FONT}`;
+      ctx.font = `500 ${(rowH * 0.34) * TYPE}px ${FONT}`;
       ctx.fillText(
         clip(ctx, group.title, w - pad * 2 - mark * 1.6 - countW - pad * 0.6),
         left + pad + mark * 1.6,
@@ -292,8 +401,8 @@ export function createStackApp(section, view) {
       );
 
       // The count at the row's far end, the way the sidebar numbers its folders.
-      ctx.font = `400 ${rowH * 0.3}px ${FONT}`;
-      ctx.fillStyle = on ? INK : INK_FAINT;
+      ctx.font = `400 ${(rowH * 0.3) * TYPE}px ${FONT}`;
+      ctx.fillStyle = on ? T.ink : T.faint;
       ctx.fillText(count, left + w - pad - countW, y + rowH * 0.34);
 
       y += rowH + gap;
@@ -342,8 +451,8 @@ export function createStackApp(section, view) {
 
     if (group.note) {
       const note = w * 0.024 * k;
-      ctx.font = `400 ${note}px ${FONT}`;
-      ctx.fillStyle = INK_DIM;
+      ctx.font = `400 ${(note) * TYPE}px ${FONT}`;
+      ctx.fillStyle = T.dim;
       ctx.fillText(group.note, left + pad, y);
       y += note * 2.1;
     }
@@ -356,53 +465,31 @@ export function createStackApp(section, view) {
       const id = `tile:${group.id}:${i}`;
       tiles.push({ id, x, y: ty, w: tileW, h: tileH });
 
-      // The one under the pointer lifts a little.
+      // A flat card with an inked edge, the phone's dock and player cards' look. The
+      // one under the pointer darkens a shade; the open one is washed in the accent
+      // and inked heavier, so it is clear which one the box is about.
       const isOpen = id === open;
-      if (id === hovered && !isOpen) {
+      const line = Math.max(1.5, w * 0.0024);
+      inked(ctx, x, ty, tileW, tileH, radius, T.card, isOpen ? line * 1.9 : line);
+      if (isOpen || id === hovered) {
         ctx.beginPath();
         ctx.roundRect(x, ty, tileW, tileH, radius);
-        ctx.fillStyle = 'rgba(255, 255, 255, .05)';
+        ctx.fillStyle = isOpen ? T.wash : T.hovered;
         ctx.fill();
-      }
-      glass(ctx, x, ty, tileW, tileH, radius, w);
-      // The open tile is ringed in the accent, with a faint glow bleeding in from the
-      // ring and gone by the middle — the glass itself stays clear, so it is clear
-      // which one the box is about without the tile turning a colour.
-      if (isOpen) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(x, ty, tileW, tileH, radius);
-        ctx.clip();
-        // A stroke laid just outside the clip: only its shadow lands inside.
-        const out = w * 0.02;
-        ctx.shadowColor = 'rgba(110, 168, 254, .55)';
-        ctx.shadowBlur = tileW * 0.22;
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = out * 2;
-        ctx.beginPath();
-        ctx.roundRect(x - out, ty - out, tileW + out * 2, tileH + out * 2, radius + out);
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.beginPath();
-        ctx.roundRect(x, ty, tileW, tileH, radius);
-        ctx.strokeStyle = ACCENT;
-        ctx.lineWidth = Math.max(1.5, w * 0.003);
-        ctx.stroke();
       }
 
       // The mark in its badge, top-left, and the name along the bottom.
       ctx.beginPath();
       ctx.roundRect(x + inset, ty + inset, badge, badge, badge * 0.25);
-      ctx.fillStyle = 'rgba(255, 255, 255, .12)';
+      ctx.fillStyle = T.badge;
       ctx.fill();
-      const icon = tag.icon ? loadIcon(tag.icon, INK) : null;
+      const icon = tag.icon ? loadIcon(tag.icon, T.ink) : null;
       if (icon?.image) {
         drawIcon(ctx, icon, x + inset + badge * 0.18, ty + inset + badge * 0.18, badge * 0.64);
       }
 
-      ctx.font = `600 ${nameSize}px ${FONT}`;
-      ctx.fillStyle = INK;
+      ctx.font = `600 ${(nameSize) * TYPE}px ${FONT}`;
+      ctx.fillStyle = T.ink;
       const label = tag.name ?? tag;
       ctx.fillText(clip(ctx, label, tileW - inset * 2), x + inset, ty + tileH - inset - nameSize);
     });
@@ -413,12 +500,12 @@ export function createStackApp(section, view) {
     const footer = group.footer ?? footnote;
     if (footer) {
       y += pad;
-      ctx.fillStyle = LINE;
+      ctx.fillStyle = T.line;
       ctx.fillRect(left + pad, y, w - pad * 2, Math.max(1, w * 0.0012));
       y += pad * 0.7;
       const foot = w * 0.02 * k;
-      ctx.font = `400 ${foot}px ${FONT}`;
-      ctx.fillStyle = INK_FAINT;
+      ctx.font = `400 ${(foot) * TYPE}px ${FONT}`;
+      ctx.fillStyle = T.faint;
       for (const line of wrapLines(ctx, footer, w - pad * 2, 2)) {
         ctx.fillText(line, left + pad, y);
         y += foot * 1.5;
@@ -442,25 +529,23 @@ export function createStackApp(section, view) {
    */
   function drawDetail(ctx, tag, group, left, top, w, h, pad, badge, k) {
     // A card floating in the pane rather than a strip across it: inset from the seam
-    // and the edges on the pane's own ground, then the same glass the tiles are cut
-    // from, so it reads as a sheet lifted over the grid and not as part of the sidebar.
-    ctx.fillStyle = PANE_BG;
+    // and the edges on the pane's own ground, inked like the tiles, with a hard offset
+    // shadow in ink under it — the way a cel lifts one sheet over another.
+    ctx.fillStyle = T.pane;
     ctx.fillRect(left, top, w, h);
     const cx = left + pad;
     const cy = top + pad * 0.3;
     const cw = w - pad * 2;
     const ch = h - pad * 1.1;
     const radius = w * 0.022;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, .5)';
-    ctx.shadowBlur = w * 0.04;
-    ctx.shadowOffsetY = w * 0.008;
+    const line = Math.max(1.5, w * 0.003);
+    const drop = w * 0.006;
     ctx.beginPath();
-    ctx.roundRect(cx, cy, cw, ch, radius);
-    ctx.fillStyle = SIDEBAR_BG;
+    ctx.roundRect(cx + drop, cy + drop, cw, ch, radius);
+    ctx.fillStyle = T.line;
     ctx.fill();
-    ctx.restore();
-    glass(ctx, cx, cy, cw, ch, radius, w);
+    inked(ctx, cx, cy, cw, ch, radius, T.sidebar, line);
+    inked(ctx, cx, cy, cw, ch, radius, T.card, line);
 
     // The close button, top-right: a round pad with a cross, lit under the pointer.
     const size = w * 0.042 * k;
@@ -469,9 +554,12 @@ export function createStackApp(section, view) {
     closeBtn = { x: bx, y: by, w: size, h: size };
     ctx.beginPath();
     ctx.arc(bx + size / 2, by + size / 2, size / 2, 0, Math.PI * 2);
-    ctx.fillStyle = hovered === 'close' ? 'rgba(255, 255, 255, .18)' : 'rgba(255, 255, 255, .09)';
+    ctx.fillStyle = hovered === 'close' ? T.wash : T.badge;
     ctx.fill();
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = T.line;
+    ctx.lineWidth = line;
+    ctx.stroke();
+    ctx.strokeStyle = T.ink;
     ctx.lineWidth = Math.max(1, size * 0.09);
     ctx.lineCap = 'round';
     const arm = size * 0.2;
@@ -488,26 +576,26 @@ export function createStackApp(section, view) {
 
     ctx.beginPath();
     ctx.roundRect(x, y, mark, mark, mark * 0.25);
-    ctx.fillStyle = 'rgba(110, 168, 254, .18)';
+    ctx.fillStyle = T.wash;
     ctx.fill();
-    const icon = tag.icon ? loadIcon(tag.icon, INK) : null;
+    const icon = tag.icon ? loadIcon(tag.icon, T.ink) : null;
     if (icon?.image) drawIcon(ctx, icon, x + mark * 0.18, y + mark * 0.18, mark * 0.64);
 
     const nameSize = w * 0.03 * k;
     const tx = x + mark + pad * 0.6;
-    ctx.font = `700 ${nameSize}px ${FONT}`;
-    ctx.fillStyle = INK;
+    ctx.font = `700 ${(nameSize) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.ink;
     const name = tag.name ?? tag;
     ctx.fillText(clip(ctx, name, bx - tx - pad * 0.4), tx, y + mark * 0.05);
     const nameW = ctx.measureText(name).width;
-    ctx.font = `400 ${w * 0.022 * k}px ${FONT}`;
-    ctx.fillStyle = INK_FAINT;
+    ctx.font = `400 ${(w * 0.022 * k) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.faint;
     ctx.fillText(groupOf(tag, group), tx + nameW + pad * 0.5, y + mark * 0.05 + nameSize * 0.2);
 
     y += mark + pad * 0.6;
     const body = w * 0.024 * k;
-    ctx.font = `400 ${body}px ${FONT}`;
-    ctx.fillStyle = INK_DIM;
+    ctx.font = `400 ${(body) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.dim;
     for (const line of wrapLines(ctx, tag.desc ?? '', cw - pad * 1.6, 3)) {
       ctx.fillText(line, x, y);
       y += body * 1.5;
@@ -527,13 +615,15 @@ export function createStackApp(section, view) {
    */
   function drawTitleBar(ctx, win, h, sideW, k) {
     const { x: left, y: top, w: W } = win;
-    ctx.fillStyle = CHROME;
+    ctx.fillStyle = T.chrome;
     ctx.fillRect(left, top, W, h);
-    ctx.fillStyle = SIDEBAR_BG;
+    ctx.fillStyle = T.sidebar;
     ctx.fillRect(left, top, sideW, h);
-    ctx.fillStyle = LINE;
-    ctx.fillRect(left + sideW, top + h - Math.max(1, h * 0.02), W - sideW, Math.max(1, h * 0.02));
+    const line = Math.max(1.5, h * 0.03);
+    ctx.fillStyle = T.line;
+    ctx.fillRect(left, top + h - line, W, line);
 
+    // The traffic lights keep their colours, each inked round.
     const mid = top + h / 2;
     const r = h * 0.11;
     LIGHTS.forEach((colour, i) => {
@@ -541,12 +631,15 @@ export function createStackApp(section, view) {
       ctx.beginPath();
       ctx.arc(left + h * 0.5 + i * r * 3.1, mid, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = T.line;
+      ctx.lineWidth = line * 0.7;
+      ctx.stroke();
     });
 
     const group = groups.find((g) => g.id === selected);
     ctx.textBaseline = 'middle';
-    ctx.font = `600 ${h * 0.34}px ${FONT}`;
-    ctx.fillStyle = INK;
+    ctx.font = `600 ${(h * 0.34) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.ink;
     ctx.fillText(group?.title ?? section.title, left + sideW + h * 0.55, mid);
     ctx.textBaseline = 'top';
 
@@ -554,40 +647,28 @@ export function createStackApp(section, view) {
     const btn = h * 0.62;
     const searchW = W * 0.16 * k;
     let x = left + W - h * 0.45 - searchW;
-    ctx.beginPath();
-    ctx.roundRect(x, mid - btn / 2, searchW, btn, btn * 0.28);
-    ctx.fillStyle = 'rgba(255, 255, 255, .06)';
-    ctx.fill();
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = Math.max(1, h * 0.015);
-    ctx.stroke();
+    inked(ctx, x, mid - btn / 2, searchW, btn, btn * 0.28, T.card, line * 0.8);
     glyphSearch(ctx, x + btn * 0.55, mid, btn * 0.24);
     ctx.textBaseline = 'middle';
-    ctx.font = `400 ${h * 0.28}px ${FONT}`;
-    ctx.fillStyle = INK_FAINT;
+    ctx.font = `400 ${(h * 0.28) * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.faint;
     ctx.fillText('Search', x + btn * 1.0, mid);
     ctx.textBaseline = 'top';
 
     // The toggle: two buttons in one capsule, the grid one lit.
     x -= h * 0.35 + btn * 2.1;
-    ctx.beginPath();
-    ctx.roundRect(x, mid - btn / 2, btn * 2.1, btn, btn * 0.28);
-    ctx.fillStyle = 'rgba(255, 255, 255, .06)';
-    ctx.fill();
+    inked(ctx, x, mid - btn / 2, btn * 2.1, btn, btn * 0.28, T.card, line * 0.8);
     ctx.beginPath();
     ctx.roundRect(x + btn * 0.08, mid - btn * 0.42, btn * 0.97, btn * 0.84, btn * 0.24);
-    ctx.fillStyle = 'rgba(255, 255, 255, .14)';
+    ctx.fillStyle = T.wash;
     ctx.fill();
     glyphGrid(ctx, x + btn * 0.56, mid, btn * 0.22);
     glyphList(ctx, x + btn * 1.58, mid, btn * 0.22);
 
     // The "+".
     x -= h * 0.3 + btn;
-    ctx.beginPath();
-    ctx.roundRect(x, mid - btn / 2, btn, btn, btn * 0.28);
-    ctx.fillStyle = 'rgba(255, 255, 255, .06)';
-    ctx.fill();
-    ctx.strokeStyle = INK;
+    inked(ctx, x, mid - btn / 2, btn, btn, btn * 0.28, T.card, line * 0.8);
+    ctx.strokeStyle = T.ink;
     ctx.lineWidth = Math.max(1, h * 0.03);
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -600,14 +681,28 @@ export function createStackApp(section, view) {
 
   // Every mark the window will draw, fetched up front; the first frame goes out with
   // the badges empty and the next fills them in, once, when the batch has landed.
-  const pending = [];
-  for (const group of groups) {
-    if (group.icon) {
-      pending.push(loadIcon(group.icon, ACCENT), loadIcon(group.icon, INK));
+  // Icons are tinted per colour, so each theme has its own set: the one in force now
+  // is fetched here, the other when the theme button first asks for it.
+  function preload() {
+    const pending = [];
+    for (const group of groups) {
+      if (group.icon) {
+        pending.push(loadIcon(group.icon, T.accent), loadIcon(group.icon, T.ink));
+      }
+      for (const tag of group.tags) if (tag.icon) pending.push(loadIcon(tag.icon, T.ink));
     }
-    for (const tag of group.tags) if (tag.icon) pending.push(loadIcon(tag.icon, INK));
+    return Promise.all(pending.map((entry) => entry.promise)).then(() => app.repaint());
   }
-  Promise.all(pending.map((entry) => entry.promise)).then(() => app.repaint());
+  preload();
+  // The theme button repaints the lid at once, then again once its icons are in.
+  onThemeChange((theme) => {
+    T = look(theme);
+    app.repaint();
+    preload();
+  });
+  // The handwritten face cannot be waited for mid-paint; the first frame goes out in
+  // the fallback and this one redraws it in Caveat.
+  loadFace('Caveat').then(() => app.repaint());
 
   app.render();
   // The bar's clock. `repaint()` is the hook `screen.js` fills in with the one thing
@@ -656,9 +751,9 @@ function rail(ctx, right, top, height, span, at, full, columnW) {
   const w = columnW * 0.006;
   const x = right - w * 3;
   const h = height * (height / full);
-  ctx.fillStyle = 'rgba(255, 255, 255, .06)';
+  ctx.fillStyle = T.rail;
   ctx.fillRect(x, top, w, height);
-  ctx.fillStyle = ACCENT;
+  ctx.fillStyle = T.accent;
   ctx.globalAlpha = 0.5;
   ctx.fillRect(x, top + (height - h) * (at / span), w, h);
   ctx.globalAlpha = 1;
@@ -697,7 +792,7 @@ function wrapLines(ctx, text, width, max) {
 
 /** A magnifying glass, centred on (x, y), `s` its radius. */
 function glyphSearch(ctx, x, y, s) {
-  ctx.strokeStyle = INK_FAINT;
+  ctx.strokeStyle = T.faint;
   ctx.lineWidth = Math.max(1, s * 0.28);
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -711,7 +806,7 @@ function glyphSearch(ctx, x, y, s) {
 function glyphGrid(ctx, x, y, s) {
   const cell = s * 0.78;
   const gap = s * 0.22;
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = T.ink;
   ctx.lineWidth = Math.max(1, s * 0.16);
   for (let i = 0; i < 4; i++) {
     const cx = x - cell - gap / 2 + (i % 2) * (cell + gap);
@@ -724,8 +819,8 @@ function glyphGrid(ctx, x, y, s) {
 
 /** Three dotted lines — the list view. */
 function glyphList(ctx, x, y, s) {
-  ctx.strokeStyle = INK;
-  ctx.fillStyle = INK;
+  ctx.strokeStyle = T.ink;
+  ctx.fillStyle = T.ink;
   ctx.lineWidth = Math.max(1, s * 0.16);
   ctx.lineCap = 'round';
   for (let i = -1; i <= 1; i++) {

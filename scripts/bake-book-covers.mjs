@@ -2,6 +2,9 @@
 /**
  * Bakes the custom covers from tmp/covers/ into public/models/books.glb.
  *
+ * No longer used by the room: in the sketch theme the covers are drawn at load by
+ * src/bookCovers.js and books.glb carries no textures. Kept for reference.
+ *
  *     python3 scripts/book-covers.py && node scripts/bake-book-covers.mjs
  *
  * For every `<material>.webp` in tmp/covers/, the base-colour image of that material is

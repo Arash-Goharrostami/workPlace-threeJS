@@ -8,7 +8,7 @@ import { dropIn, jiggle } from './droplet.js';
  *
  * The copy waits for the stall. Once the layer has come to rest, and a beat after,
  * the lines rise in (the stylesheet staggers them) and the way back arrives as the
- * begin pill does — a point in its own middle that swells into a glass disc and is
+ * begin pill does — a point in its own middle that swells into a drawn disc and is
  * drawn out into the button (`dropIn`). If the cube cannot be shown, `stalled`
  * resolves at once and the same arrival simply plays straight away.
  *
@@ -30,9 +30,9 @@ cube.stalled.then(() => new Promise((resolve) => setTimeout(resolve, BEAT_MS))).
 
   const back = document.getElementById('back');
   const label = back.querySelector('span');
-  // Measured at rest, glass on, before anything is animated: `dropIn` animates the
+  // Measured at rest, card on, before anything is animated: `dropIn` animates the
   // width, so it has to be told what the pill ends up as.
-  back.classList.add('glass');
+  back.classList.add('sketch');
   const { width, height } = back.getBoundingClientRect();
   // The element's own opacity is what shows once the animation is cancelled at the
   // end, so it is set before the drop; while it plays, the keyframes win.

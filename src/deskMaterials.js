@@ -1,43 +1,35 @@
 import * as THREE from 'three';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
- * The desk's materials, taken from the Computer Workspace Pack usdz — the same two
- * that dress its desk: `Dark_Wood_Final` on the tabletop (its Object_3) and
- * `Metal_PBR_Final` on the frame (its Object_16). Run `npm run textures` to refresh
- * the image files from the pack — that step recompresses them on the way in, because the
- * pack stores its normal maps at roughly seven times the size they need.
+ * The desk's paint, in the sketch theme: a flat mahogany top with a few darker grain
+ * streaks drawn along the board, the trestles' shelf boards the same wood a step
+ * darker, and the legs and frame near-black — all inked like the props
+ * (`STYLE.desk`).
  *
- * Because this function overwrites `node.material` on every mesh it walks, `desk.glb`
- * needs no textures of its own, and carries none: they were 4.6 MB of its 5.57 that were
- * downloaded, decoded and then thrown away on every load. It is now 77 KB. If you
- * re-import it with `npm run convert -- Desk` you will get the heavy file back — re-run
- * `node scripts/shrink-glb.mjs desk --no-textures` after.
+ * It used to wear the Computer Workspace Pack's photographed wood and metal, eight PBR
+ * maps; flat paint reads none of them, and the planar grain here is drawn in code.
  *
- * The one thing that must survive that stripping is `TEXCOORD_0`: `makeMetalMaterial`
- * pins the frame's four maps to channel 0, the model's own UVs. Only the tabletop's wood
- * uses the planar set this file generates.
+ * `desk.glb` is one mesh, one material as it comes out of the conversion, so it is
+ * split here into the three — cut at the underside of the top slab, the shelves found
+ * by their flat faces — and the corner patch `fillDeskCorner()` adds joins the top.
+ * The file carries positions and normals only — the grain's UVs are projected here —
+ * and was cut for the theme with
+ *
+ *     npm run shrink -- desk 1024 85 0.5 --no-textures --prune-attributes
+ *
+ * 5.57 MB → 20 KB (79 KB before, when it kept the UVs the pack's metal maps needed).
+ * The 0.5 leaves the trestles' outline as it was; nothing here measures finer than the
+ * slab and the shelf boards.
  */
 
-const TEXTURE_DIR = 'textures/desk/';
+/** The three paints' names, which `STYLE.desk.fills` colours. */
+const TOP = 'desk_wood_top';
+const SHELF = 'desk_wood_shelf';
+const FRAME = 'desk_metal_frame';
 
-/**
- * Real-world width of the pack's tabletop board (1.8 m) in this scene's units, so
- * the wood grain lands at the same physical size here as it does there.
- */
-const WOOD_TEXTURE_SPAN = 180;
-
-/**
- * The tabletop's tint, multiplied into its wood map. The pack's board is a near-black
- * grey (its map averages 39, 39, 39); these are well over 1 on purpose, lifting it
- * into a deep red-brown — a mahogany — with the grain's contrast kept. Only the top
- * takes it; the frame is left as the pack made it.
- */
-const WOOD_TINT = new THREE.Color(1.3, 0.55, 0.36);
-/** The top's finish: 1 is dead flat, lower brings a sheen back. */
-const TOP_ROUGHNESS = 0.92;
-
-/** UV set carrying the planar mapping for the tabletop; 0 stays the model's own. */
-const PLANAR_UV_CHANNEL = 1;
+/** The grain drawing's pixels per scene unit (centimetre) along the board. */
+const GRAIN_PER_UNIT = 6;
 
 /** Vertices within this of the top surface delimit the tabletop slab. */
 const TOP_EPSILON = 0.5;
@@ -52,21 +44,18 @@ const SHELF_MIN_AREA = 1000;
 /** Bins closer than this belong to the same board — its top face and its underside. */
 const SHELF_MERGE_GAP = 4;
 
-const loader = new THREE.TextureLoader();
-
 /**
- * Splits the desk — one mesh, one material as it comes out of the conversion — into
- * a wood tabletop and a metal frame, cutting at the underside of the top slab. The
- * corner patch joins the tabletop so the surface stays continuous.
+ * Splits the desk into a top, shelf boards and a frame, paints them flat and inks
+ * them, and lays the drawn grain over the top. The corner patch joins the top so the
+ * surface stays continuous.
  */
 export function applyDeskMaterials(desk) {
   desk.updateMatrixWorld(true);
 
   const box = new THREE.Box3().setFromObject(desk);
-  // The top slab takes the tint; the trestles' shelf boards are the same wood untinted.
-  const wood = makeWoodMaterial(box, WOOD_TINT, 'desk_wood_top');
-  const shelf = makeWoodMaterial(box, null, 'desk_wood_shelf');
-  const metal = makeMetalMaterial();
+  const top = new THREE.MeshBasicMaterial({ name: TOP });
+  const shelf = new THREE.MeshBasicMaterial({ name: SHELF });
+  const frame = new THREE.MeshBasicMaterial({ name: FRAME });
   const cutY = tabletopUndersideY(desk);
 
   desk.traverse((node) => {
@@ -74,75 +63,76 @@ export function applyDeskMaterials(desk) {
     addPlanarUVs(node, box);
 
     if (node.name === 'Desk_corner_patch') {
-      node.material = wood;
+      node.material = top;
       return;
     }
     const shelves = detectShelfBands(node, cutY);
-    node.material = splitByMaterial(node, cutY, shelves) ? [wood, shelf, metal] : wood;
+    node.material = splitByMaterial(node, cutY, shelves) ? [top, shelf, frame] : top;
   });
 
-  return { wood, shelf, metal };
+  sketchObject(desk, STYLE.desk);
+
+  // The top's flat paint, swapped for the same colour with its grain drawn on.
+  const grained = grainMaterial(box);
+  desk.traverse((node) => {
+    if (!node.isMesh) return;
+    const swap = (material) => (material?.name === TOP ? grained : material);
+    node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
+  });
+
+  return { top: grained };
 }
 
 /**
- * The pack's dark wood, mapped planar across our larger L-shaped top — `tint` is
- * multiplied into it where given.
+ * The top's paint with its grain: long, gently wavering streaks a shade darker than the
+ * board, and a few lighter ones, running along the desk's length — drawn once over the
+ * whole top, which the planar UVs below span 0…1.
  */
-function makeWoodMaterial(box, tint, name) {
+function grainMaterial(box) {
   const size = box.getSize(new THREE.Vector3());
-  const repeat = new THREE.Vector2(
-    Math.max(size.x, 1e-6) / WOOD_TEXTURE_SPAN,
-    Math.max(size.z, 1e-6) / WOOD_TEXTURE_SPAN
-  );
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(2048, Math.round(size.x * GRAIN_PER_UNIT));
+  canvas.height = Math.min(2048, Math.round(size.z * GRAIN_PER_UNIT));
+  const ctx = canvas.getContext('2d');
+  const { width: w, height: h } = canvas;
+  const colour = (hex) => `#${new THREE.Color(hex).getHexString()}`;
+  ctx.fillStyle = colour(STYLE.desk.fills[TOP]);
+  ctx.fillRect(0, 0, w, h);
 
-  // The tinted top is matte — an oiled board, not a lacquered one: the pack's
-  // roughness and metalness maps, which give it a sheen, are left off it and the
-  // roughness held flat. The untinted shelves keep the pack's finish.
-  const material = new THREE.MeshStandardMaterial({
-    name,
-    ...(tint ? { color: tint } : {}),
-    map: texture('Dark_Wood_Final_baseColor.webp', { srgb: true, repeat }),
-    ...(tint ? {} : {
-      roughnessMap: texture('Dark_Wood_Final_metallicRoughness_rough.webp', { repeat }),
-      metalnessMap: texture('Dark_Wood_Final_metallicRoughness_metal_scale0.webp', { repeat }),
-    }),
-    normalMap: texture('Dark_Wood_Final_normal_norm.webp', { repeat }),
-    roughness: tint ? TOP_ROUGHNESS : 1,
-    metalness: tint ? 0 : 1,
-  });
-  material.userData.keepColor = true;
-  return material;
-}
+  // Seeded, so the board is the same on every visit.
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  ctx.lineCap = 'round';
+  const streak = (y, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    const amplitude = h * (0.004 + random() * 0.01);
+    const waves = 1 + random() * 2;
+    const phase = random() * Math.PI * 2;
+    const from = random() * w * 0.3 - w * 0.1;
+    const to = w * (0.6 + random() * 0.5);
+    ctx.beginPath();
+    for (let x = from; x <= to; x += 8) {
+      const at = y + Math.sin(phase + (x / w) * Math.PI * 2 * waves) * amplitude;
+      if (x === from) ctx.moveTo(x, at);
+      else ctx.lineTo(x, at);
+    }
+    ctx.stroke();
+  };
+  const rows = Math.round(h / 28);
+  for (let i = 0; i < rows; i++) {
+    const y = (i + random()) * (h / rows);
+    if (random() < 0.7) streak(y, colour(STYLE.desk.grain), 2 + random() * 2.5);
+    else streak(y, colour(STYLE.desk.grainLight), 1.5 + random() * 1.5);
+  }
 
-/** Frame and legs: the pack's metal, on the model's own unwrap. */
-function makeMetalMaterial() {
-  const material = new THREE.MeshStandardMaterial({
-    name: 'desk_metal_frame',
-    map: texture('Metal_PBR_Final_baseColor.webp', { srgb: true, channel: 0 }),
-    roughnessMap: texture('Metal_PBR_Final_metallicRoughness_rough.webp', { channel: 0 }),
-    metalnessMap: texture('Metal_PBR_Final_metallicRoughness_metal_scale0.webp', { channel: 0 }),
-    normalMap: texture('Metal_PBR_Final_normal_norm.webp', { channel: 0 }),
-    roughness: 1,
-    metalness: 1,
-  });
-  material.userData.keepColor = true;
-  return material;
-}
-
-/**
- * Loads one map. Only the base colour is colour data; the rest are read channel-wise
- * and must stay linear. The converter wrote metallicRoughness out as two grey
- * images — three samples B for metalness and G for roughness, and grey carries both.
- */
-function texture(file, { srgb = false, repeat = null, channel = PLANAR_UV_CHANNEL } = {}) {
-  const map = loader.load(TEXTURE_DIR + file);
-  map.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 8;
-  map.channel = channel;
-  if (repeat) map.repeat.copy(repeat);
-  return map;
+  const material = new THREE.MeshBasicMaterial({ name: TOP, map, toneMapped: false });
+  material.userData.keepColor = true;
+  material.userData.sketch = true;
+  return material;
 }
 
 /** Height of the tabletop slab's underside: the highest vertex level below the top. */
@@ -263,9 +253,8 @@ function splitByMaterial(mesh, cutY, shelves) {
 }
 
 /**
- * Adds a planar XZ mapping as a second UV set for the tabletop, so its grain runs
- * along the desk like a sawn board. The model's own `uv` is left untouched — the
- * frame's maps need it to follow the leg geometry rather than a flat projection.
+ * A planar XZ mapping over the whole desk, 0…1 across its box, so the drawn grain runs
+ * along the board and continues across the corner patch, which is mapped the same way.
  */
 function addPlanarUVs(mesh, box) {
   const position = mesh.geometry.attributes.position;
@@ -280,5 +269,5 @@ function addPlanarUVs(mesh, box) {
     uv[i * 2] = (vertex.x - box.min.x) / spanX;
     uv[i * 2 + 1] = (vertex.z - box.min.z) / spanZ;
   }
-  mesh.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+  mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }

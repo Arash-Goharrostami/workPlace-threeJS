@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A cord drawn as a tube along a spline, and the handle the editor needs to redraw it.
@@ -28,6 +29,9 @@ export function buildCable({ name, points, radius, material, parent }) {
   cable.name = name;
   cable.castShadow = true;
   cable.receiveShadow = true;
+  // Drawn in the sketch theme, flat in its lead's own colour and inked. A rebuild swaps
+  // only the geometry, so a cord dressed in edit mode stays drawn.
+  sketchObject(cable, STYLE.own);
 
   // The curve is in world units; the parent carries its own offset, so undo it on the
   // mesh — the geometry stays world-space, which is what lets a rebuild reuse it.

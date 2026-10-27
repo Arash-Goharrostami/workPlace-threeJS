@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The rug from the WorkDesk3D project, laid on the floor under the chair. Run
@@ -7,6 +8,9 @@ import { loadGLB } from './gltfLoader.js';
  *
  * Authored in metres, lying on y = 0 and centred on its own footprint, 240 x 170 cm
  * with the long side along x — which is parallel to this desk, so it needs no turn.
+ *
+ * In the sketch theme its map is only read, for the rug's two greys, so it was cut
+ * down to what that needs: `npm run shrink -- carpet 128 85`, 11 KB → 3 KB.
  */
 
 export const MODEL_URL = 'models/carpet.glb';
@@ -98,6 +102,15 @@ export async function addCarpet(parent, chair, floor, desk) {
       material.userData.keepColor = true;
     }
   });
+
+  // Drawn in the sketch theme: its pattern snapped, pixel by pixel, to the rug's own two
+  // greys (`STYLE.carpet`). Flat paint takes no shadow, so it is given the room's own
+  // shadow-only copy once it is laid (`addShadowOverlay()` in `roomSketch.js`).
+  const byMap = {};
+  carpet.traverse((node) => {
+    if (node.isMesh && node.material?.map) byMap[node.material.name] = { texel: true, palette: STYLE.carpet.palette };
+  });
+  sketchObject(carpet, STYLE.carpet, { byMap });
 
   // Parented before measuring: the model root carries an offset, so a box taken while
   // the rug is still detached would be in the wrong frame.

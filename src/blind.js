@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { steelMaterial } from './deskAccessories.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The roller blind from `tmp/Blind_curtain.usdz`, hung in the room's window. Run
@@ -91,7 +92,11 @@ export async function addBlind(model) {
 
   faceTheRoom(blind);
   fitToOpening(blind, opening, win, wallFace);
-  mountBrackets(blind, model, wallFace);
+  const brackets = mountBrackets(blind, model, wallFace);
+  // Drawn in the sketch theme once it hangs: flat paint and ink (`STYLE.blind`), the
+  // brackets with it.
+  sketchObject(blind, STYLE.blind);
+  if (brackets) sketchObject(brackets, STYLE.blind);
 
   return blind;
 }

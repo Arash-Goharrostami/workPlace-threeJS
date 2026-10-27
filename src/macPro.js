@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, printMaterial, STYLE } from './sketch.js';
 
 /**
  * A Mac Pro tower on the floor beside the open box under the desk's right-hand
@@ -9,19 +10,49 @@ import { loadGLB } from './gltfLoader.js';
  * a real tower's depth, height and width — but laid out with its depth along X, so it
  * needs a quarter turn to face the room.
  *
- * `npm run shrink -- macPro 256 80 0.10 --coarse` took it from 10.2 MB to 418 KB. Unlike
- * the ScreenBar, the weight here was geometry, so it is the one model so far that needed
- * decimating: 252k triangles down to 37k, over the same 137 primitives (the simplifier's
- * error bound stops it short of the 0.10 asked for). The tower stands on the floor under
- * the desk, small on screen, so 256² maps and 12-bit positions cost it nothing visible.
- * The exporter had also left sixteen 1x1 placeholder PNGs behind; those are gone.
+ * Cut for the sketch theme from the 10.2 MB source with
  *
- * The three BLEND-mode panels keep their alpha, which is the thing to look at first if
- * the tower ever renders wrong — the front lattice is a cut-out texture, not geometry, so
- * losing the alpha shows up as a solid face rather than as a missing one.
+ *     npm run shrink:parts -- macPro --drop <the INTERNALS below> \
+ *       --keep PlscZKCkDvyYAPH --ratio 0.10 256 80 --coarse --no-textures
+ *
+ * to 115 KB (418 KB before the theme). The weight was geometry, and most of it was the
+ * inside of the machine, seen only through the lattice's holes: with the lattice printed
+ * solid those parts are dropped, and what is left is decimated as before, but for the
+ * logos, which kept every triangle so their curve stays smooth. No map is shown any
+ * more — everything is painted, and the lattice's one round hole is printed (see
+ * `LATTICE`) — so none is kept. The cells keep their UVs, which the print runs on.
  */
 
 export const MODEL_URL = 'models/macPro.glb';
+
+/**
+ * The lattice: front and back are each a field of small quads, every one showing the
+ * same single round hole of a cut-out map across its own 0–1 UVs. In the sketch theme
+ * each cell prints one ink circle instead — `HOLE` its radius, as a share of the cell,
+ * read off that map — drawn finer from afar (`finest`, in cm) rather than run together.
+ * A cell is 2.55 across, so neighbouring rings stand about 0.59 apart; a half-width of
+ * 0.16 draws them 0.32 wide and still leaves half that gap clear. Finer than that (it
+ * was 0.07) the rings thinned to grey hairlines from the chair, and faded out sooner.
+ * Across the room a cell is a few pixels and even that pen is under one, so the print
+ * is held (`hold`): the rings stay a pixel wide there, a dense honeycomb, not gone.
+ */
+const LATTICE = 'TjPEZGncNvObzCC';
+const HOLE = 0.385;
+const LATTICE_FINEST = 0.16;
+
+/**
+ * The parts inside the case — boards, fans, the black inner shell — which were only ever
+ * seen through the lattice's holes. The printed lattice is solid, so they are hidden,
+ * and the shrink drops them from the file too (see above). The rear I/O panel is not
+ * among them: it fills an opening in the back.
+ */
+const INTERNALS = [
+  'ZrYzvSROTDqODuV', 'QMMTQykzaTqbssH', 'wxGmKIeytYUmxsA', 'RtdcYDBMXjeYZGl',
+  'JvSuPGqBQPzetyM', 'LNwIhajVGzdwYkW', 'PwDdEkNhQvBWTJh', 'CLyHDKnMKNyMLJm',
+  'sOpKEfeBXGpUCAO', 'vTeynUkQqoWEQvO', 'LdkVQOZTEMPzskO', 'nxnNtoKyvmjSgRn',
+  'VmTFdaSmKlRsdIQ', 'xCizVSQPKOdyiMO', 'xbEqEiRAfzMHawA_0', 'XyanMTNygllvpah',
+  'qEjkkTOOFfvUKLv', 'GxTKlcCyLEmzGvK', 'LeEpAqTZvpUgIHr', 'VIOwlcpDfwzdlAv',
+];
 
 /** Turns the machine's front from -x round to +z, out towards the room. */
 const FACE_ROOM = Math.PI / 2;
@@ -45,16 +76,7 @@ export async function addMacPro(parent, desk, floor) {
   const box = measureBox(desk);
   if (!box) return null;
 
-  const gltf = await loadGLB(MODEL_URL);
-
-  const tower = gltf.scene;
-  tower.name = 'Mac_Pro';
-  tower.rotation.y = FACE_ROOM;
-  tower.traverse((node) => {
-    if (!node.isMesh) return;
-    node.castShadow = true;
-    node.receiveShadow = true;
-  });
+  const tower = await loadMacPro();
 
   // Parented before measuring: the model root carries an offset of its own, so a box
   // taken while the tower is still detached would be in the wrong frame.
@@ -65,6 +87,67 @@ export async function addMacPro(parent, desk, floor) {
   standBeside(tower, box, floor);
 
   return tower;
+}
+
+/**
+ * Loads the tower in the sketch theme, turned to face the room: painted aluminium, its
+ * lattice printed in ink, its insides left out.
+ */
+export async function loadMacPro() {
+  const tower = (await loadGLB(MODEL_URL)).scene;
+  tower.name = 'Mac_Pro';
+  tower.rotation.y = FACE_ROOM;
+  tower.traverse((node) => {
+    if (node.isMesh) node.castShadow = true;
+  });
+  // Every join between parts is inked whether or not the surface turns there: the
+  // housing meets the frame in a groove too fine to show from across the room, which
+  // drew as a dashed line otherwise, and the flush logo gets its outline.
+  sketchObject(tower, STYLE.macPro, { hide: INTERNALS, creasesOnly: true });
+
+  let cell = null;
+  tower.traverse((node) => {
+    if (!node.isMesh || node.material.name !== LATTICE) return;
+    cell ??= latticeCell(cellSize(node.geometry));
+    node.material = cell;
+  });
+  return tower;
+}
+
+/** One cell of the lattice, its hole drawn as an ink circle, shared by every cell. */
+function latticeCell(size) {
+  return printMaterial(STYLE.macPro.fill, size, size, (ctx) => {
+    ctx.beginPath();
+    ctx.arc(0, 0, size * HOLE, 0, Math.PI * 2);
+    ctx.stroke();
+  }, { finest: LATTICE_FINEST, hold: true, side: THREE.DoubleSide });
+}
+
+/**
+ * How wide one lattice cell is, in cm: how far a step across a triangle goes in space
+ * against how far it goes in UV, where one cell is one unit. The middle of all of them,
+ * so a sliver at the lattice's edge cannot skew it.
+ */
+function cellSize(geometry) {
+  const position = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const index = geometry.index;
+  const at = (i) => (index ? index.getX(i) : i);
+  const ratios = [];
+  for (let i = 0; i < (index ? index.count : position.count); i += 3) {
+    const a = at(i);
+    const b = at(i + 1);
+    const span = Math.hypot(uv.getX(b) - uv.getX(a), uv.getY(b) - uv.getY(a));
+    if (span < 0.2) continue;
+    const length = Math.hypot(
+      position.getX(b) - position.getX(a),
+      position.getY(b) - position.getY(a),
+      position.getZ(b) - position.getZ(a)
+    );
+    ratios.push(length / span);
+  }
+  ratios.sort((x, y) => x - y);
+  return ratios[Math.floor(ratios.length / 2)] ?? 2;
 }
 
 /**

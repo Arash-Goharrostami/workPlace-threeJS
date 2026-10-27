@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKETCH_LAYER } from './sketch.js';
 
 /**
  * The open book on the desk's left (`Set_OpenBook_2`, see `booksSet.js`) as a car
@@ -67,8 +68,32 @@ const HALF_H = 13.55;
 /** How far the sheets sit above the book's page, and the turning one above them. */
 const LIFT = 0.06;
 const TURN_LIFT = 0.1;
+/**
+ * The extra lift into the gutter: up to `GUTTER_LIFT` at the spine, gone `GUTTER` out
+ * from it. The page dives steeply there and its profile, joined up in straight lines,
+ * runs under the real curve, so the book's own page broke through the printed one and
+ * cut it off along the spine.
+ */
+const GUTTER_LIFT = 0.25;
+const GUTTER = 5;
 /** Columns along a sheet — enough for the gutter's dip and the curl to read round. */
 const SEGMENTS = 48;
+/**
+ * How much closer together a lying sheet's columns are toward the spine: column `i` is
+ * `(i / SEGMENTS) ** CROWD` of the way out from it. The left page drops 1.7 cm in its
+ * last 0.3 cm into the gutter, and even columns 0.4 cm apart cut that corner — the
+ * book's own page broke through the cover beside the spine, worst along its bottom edge.
+ * Crowded, the columns there are well under a millimetre apart; out at the edges,
+ * where the page is nearly flat, they are about 0.65 cm.
+ */
+const CROWD = 1.6;
+
+/**
+ * The sheets' part ids in the ink pass (`userData.sketchPart`): their own, well past
+ * the few `sketchObject()` gives the book, so each page is outlined against the book
+ * and the two meet in a line down the spine.
+ */
+const SHEET_PART = 900;
 
 const TURN_S = 0.9;
 /** How far the free edge lags the spine mid-turn, in radians — the curl. */
@@ -119,6 +144,12 @@ function makePageSound() {
   };
 }
 
+/** The extra lift `d` along the page from the spine (see `GUTTER_LIFT`). */
+function gutterLift(d) {
+  const t = Math.max(0, 1 - Math.abs(d) / GUTTER);
+  return GUTTER_LIFT * t * t * (3 - 2 * t);
+}
+
 /** The profile's height at `x`, linear between its samples. */
 function heightAt(profile, x) {
   if (x <= profile[0][0]) return profile[0][1];
@@ -136,15 +167,17 @@ function heightAt(profile, x) {
  * A sheet of `SEGMENTS` columns by one row, its UVs laid out once: u across the page
  * from its outer-left edge, v = 1 at the page's top (−y, away from the chair). Positions
  * are filled by `shapeSheet` from `shape(s)` → [x, height], s being 0…1 across.
+ * `spacing` places the columns: column `i` is at s = `spacing(i / SEGMENTS)`, and its u
+ * follows, so the print is not stretched where they crowd (see `CROWD`).
  */
-function makeSheet() {
+function makeSheet(spacing = (s) => s) {
   const geometry = new THREE.BufferGeometry();
   const count = (SEGMENTS + 1) * 2;
   geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   const uv = new Float32Array(count * 2);
   const index = [];
   for (let i = 0; i <= SEGMENTS; i++) {
-    const s = i / SEGMENTS;
+    const s = spacing(i / SEGMENTS);
     // Vertex 2i is the page's top edge (−y), 2i + 1 its bottom (+y).
     uv.set([s, 1, s, 0], i * 4);
     if (i < SEGMENTS) {
@@ -155,13 +188,15 @@ function makeSheet() {
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geometry.setIndex(index);
+  geometry.userData.spacing = spacing;
   return geometry;
 }
 
 function shapeSheet(geometry, shape) {
   const pos = geometry.attributes.position;
+  const { spacing } = geometry.userData;
   for (let i = 0; i <= SEGMENTS; i++) {
-    const [x, h] = shape(i / SEGMENTS);
+    const [x, h] = shape(spacing(i / SEGMENTS));
     pos.setXYZ(i * 2, x, -HALF_H, -h);
     pos.setXYZ(i * 2 + 1, x, HALF_H, -h);
   }
@@ -193,7 +228,7 @@ function turnShape(t, dir) {
     const d = i * ds;
     const bulge = fromW * (heightAt(RIGHT, SPINE_X + d) - SPINE_H)
       + toW * (heightAt(LEFT, SPINE_X - d) - SPINE_H);
-    points.push([x, h + bulge + TURN_LIFT]);
+    points.push([x, h + bulge + TURN_LIFT + gutterLift(d)]);
     const phi = theta - dir * lag * ((i + 0.5) / SEGMENTS) ** 1.5;
     x += Math.cos(phi) * ds;
     h += Math.sin(phi) * ds;
@@ -225,8 +260,10 @@ export function setupMagazine({ camera, canvas, model }) {
   };
   const pages = SPREADS.map(({ left, right }) => ({ left: load(left), right: load(right), back: load(left, true) }));
 
+  // Printed paper in the sketch theme: flat and unlit, so a picture reads as printed
+  // rather than as a lit photograph lying on a drawing.
   const paper = (map, side = THREE.FrontSide) => {
-    const material = new THREE.MeshStandardMaterial({ map, side, roughness: 0.6, metalness: 0 });
+    const material = new THREE.MeshBasicMaterial({ map, side, toneMapped: false });
     material.userData.keepColor = true;
     return material;
   };
@@ -236,16 +273,29 @@ export function setupMagazine({ camera, canvas, model }) {
     mesh.add(m);
     return m;
   };
+  // Inked as parts of their own, folds only where sharp (the gutter, the curl): in the
+  // ink pass they now cover the book's page as they do on screen. Left out, they were
+  // drawn there set back a touch, as every unsketched prop is, and from a low angle that
+  // was more than their lift — the book's own page won, and the ink traced its edges
+  // across the pictures. The turning sheet's back is left out: the pass draws front
+  // faces only, and its face, which shares the geometry, already stands for it.
+  const ink = (m, part) => {
+    m.layers.enable(SKETCH_LAYER);
+    m.userData.sketchPart = part;
+    m.userData.sketchCreases = true;
+  };
 
-  const leftGeo = makeSheet();
+  // Columns crowded toward the spine (see `CROWD`): the left page's s runs in to it,
+  // the right page's out from it.
+  const leftGeo = makeSheet((s) => 1 - (1 - s) ** CROWD);
   shapeSheet(leftGeo, (s) => {
     const x = LEFT[0][0] + s * LEFT_LEN;
-    return [x, heightAt(LEFT, x) + LIFT];
+    return [x, heightAt(LEFT, x) + LIFT + gutterLift(x - SPINE_X)];
   });
-  const rightGeo = makeSheet();
+  const rightGeo = makeSheet((s) => s ** CROWD);
   shapeSheet(rightGeo, (s) => {
     const x = SPINE_X + s * RIGHT_LEN;
-    return [x, heightAt(RIGHT, x) + LIFT];
+    return [x, heightAt(RIGHT, x) + LIFT + gutterLift(x - SPINE_X)];
   });
   const turnGeo = makeSheet();
 
@@ -255,6 +305,9 @@ export function setupMagazine({ camera, canvas, model }) {
   const turnFront = sheet(turnGeo, paper(pages[0].right));
   const turnBack = sheet(turnGeo, paper(pages[1].back, THREE.BackSide));
   turnFront.visible = turnBack.visible = false;
+  ink(left, SHEET_PART);
+  ink(right, SHEET_PART + 1);
+  ink(turnFront, SHEET_PART + 2);
 
   const pageSound = makePageSound();
   let turning = false;

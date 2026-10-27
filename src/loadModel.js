@@ -9,10 +9,12 @@ import { extendBackWall } from './extendBackWall.js';
 import { applyWallMaterials } from './wallMaterials.js';
 import { dressSkirting } from './skirting.js';
 import { applyFloorMaterial } from './floorMaterial.js';
+import { sketchWindow, addRoomShadows, addShadowOverlay } from './roomSketch.js';
 import { clearProps } from './clearProps.js';
 import { addDeskAccessories } from './deskAccessories.js';
 import { addMacbook } from './macbook.js';
 import { addScreenbar } from './screenbar.js';
+import { addLampLight, aimLamp, shadeAtNight } from './lampLight.js';
 import { addScreenbarCable } from './screenbarCable.js';
 import { addStickyNotes } from './stickyNotes.js';
 import { addProDisplay, addSideDisplay } from './proDisplay.js';
@@ -41,6 +43,7 @@ import { addPeripherals } from './peripherals.js';
 import { addMouseArea } from './mouseArea.js';
 import { addWallOutlet } from './wallOutlet.js';
 import { addWallFrames } from './wallFrames.js';
+import { addWallLamp } from './wallLamp.js';
 import { addWallStory } from './wallStory.js';
 import { addMacPro } from './macPro.js';
 import { addPowerStrips } from './powerStrips.js';
@@ -58,7 +61,7 @@ import { CLIP_URL as PRINTER_URL } from './printerSound.js';
 import { MODEL_URL as DESK_URL } from './replaceDesks.js';
 import { MODEL_URL as CHAIR_URL } from './replaceChair.js';
 import { MODEL_URL as MACBOOK_URL } from './macbook.js';
-import { LITE_URL as DISPLAY_LITE_URL } from './proDisplay.js';
+import { MODEL_URL as DISPLAY_URL } from './proDisplay.js';
 import { MODEL_URL as USB_CABLE_URL } from './usbCable.js';
 import { MODEL_URL as MAINS_CABLE_URL } from './mainsCable.js';
 import { MODEL_URL as SCREENBAR_URL } from './screenbar.js';
@@ -81,6 +84,7 @@ import { MODEL_URL as CABLE_HOLDER_URL } from './cableHolders.js';
 import { MODEL_URL as FLOOR_SOCKET_URL } from './floorSocket.js';
 import { MODEL_URL as WALL_OUTLET_URL } from './wallOutlet.js';
 import { MODEL_URL as WALL_FRAMES_URL } from './wallFrames.js';
+import { MODEL_URL as WALL_LAMP_URL } from './wallLamp.js';
 import { MODEL_URL as POWER_STRIP_URL } from './powerStrips.js';
 import { MODEL_URL as MAC_PRO_CABLE_URL } from './macProCable.js';
 import { MODEL_URL as BLIND_URL } from './blind.js';
@@ -88,6 +92,19 @@ import { MODEL_URL as GUITAR_URL } from './guitar.js';
 import { MODEL_URL as DUMBBELLS_URL } from './dumbbells.js';
 import { MODEL_URL as CARPET_URL } from './carpet.js';
 
+/**
+ * The room. Of the source's props only its shell (`walls`, `window`) is drawn; the old
+ * chair and tables stay in the file as the anchors `replaceChair()`, `replaceDesks()`
+ * and `clearProps()` measure and swap out, and everything else was cut from it:
+ *
+ *     npm run shrink -- workplace --only walls,window,Chair01_Chair,Table01_ \
+ *       --drop-empty --no-textures --prune-attributes
+ *
+ * 1.38 MB → 57 KB (276 KB before, when the props `clearProps()` throws away on load —
+ * a 22 K-triangle lamp among them — were still downloaded). Cutting them leaves the
+ * model's bounds as they were, so the room's centring below, and every prop placed in
+ * world coordinates against it, is unchanged.
+ */
 const MODEL_URL = 'models/workplace.glb';
 
 /**
@@ -97,16 +114,15 @@ const MODEL_URL = 'models/workplace.glb';
  * waits on the network for each one, only on the decode. The URLs are the modules'
  * own constants, so a renamed model still has one place to change. The Rubik's cube
  * is left out (preloaded by index.html for the loading screen, so already cached),
- * as is the display's full model, which is fetched behind its lite on purpose, and
- * the `LATER_MODELS`, which are not wanted until the loading screen is gone.
+ * as are the `LATER_MODELS`, which are not wanted until the loading screen is gone.
  */
 const PROP_MODELS = [
-  DESK_URL, MACBOOK_URL, DISPLAY_LITE_URL, USB_CABLE_URL, SCREENBAR_URL, STICKY_NOTES_URL,
+  DESK_URL, MACBOOK_URL, DISPLAY_URL, USB_CABLE_URL, SCREENBAR_URL, STICKY_NOTES_URL,
   PRINTER_MODEL_URL, PAPER_TABLET_URL, BOOKS_URL, BOOKS_SET_URL, PEN_DISPLAY_URL,
   ...FIGURES.map((figure) => figure.url), MUG_URL, MAINS_CABLE_URL,
   ...Object.values(APPLE_MODELS), SCREENBAR_REMOTE_URL, AIRPODS_URL, KEYBOARD_URL, TRACKPAD_URL,
   MOUSE_URL, MAC_PRO_URL, CABLE_HOLDER_URL, FLOOR_SOCKET_URL, WALL_OUTLET_URL, WALL_FRAMES_URL,
-  POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
+  WALL_LAMP_URL, POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
 ];
 
 /**
@@ -158,6 +174,7 @@ const OBJECTS = [
   'floor socket',
   'wall outlet',
   'wall frames',
+  'wall lamp',
   'wall story',
   'power strips',
   'mac pro cable',
@@ -246,11 +263,17 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         // The widened desk overhangs the back wall's end; run the wall out to meet it.
         const backWall = swap ? extendBackWall(model, swap.box) : null;
 
-        // After the stretch, so the concrete is projected onto the wall's final size.
+        // After the stretch, so the ink is drawn round the wall's final shape.
         applyWallMaterials(model);
         applyFloorMaterial(model);
         // The window wall's skirting overshoots the wall at both ends; trim it to fit.
         dressSkirting(model, backWall ?? undefined);
+        // The window and the skirting filed under it, drawn like the walls; then the
+        // props' shadows laid over the painted floor and walls.
+        sketchWindow(model);
+        addRoomShadows(model);
+        // The room now catches its own shadows; the stand-in ground would only show those outside it.
+        environment.hideGround();
 
         const removed = clearProps(model);
         if (removed.length) console.info(`[props] cleared: ${removed.join(', ')}`);
@@ -284,6 +307,17 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
             console.warn('[screenbar] failed to load:', error);
             return null;
           }));
+
+          // At night the bar is the room's light (`lampLight.js`).
+          if (bar) {
+            try {
+              addLampLight(model, bar, swap?.box, environment);
+              // The desk's own surfaces catch the lamp's shadows (see `shadeAtNight()`).
+              if (swap?.desk) shadeAtNight(swap.desk);
+            } catch (error) {
+              console.warn('[lamp light] failed:', error);
+            }
+          }
 
           // Its lead is measured from the bar, so it follows it.
           await place('screenbar cable', addScreenbarCable(model, bar).catch((error) => {
@@ -368,6 +402,12 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           await place('mouse', addMouseArea(model, swap.desk).catch((error) => {
             console.warn('[mouse] failed to load:', error);
           }));
+          // With the keyboard mat and the mouse pad down, the lamp is aimed at them.
+          try {
+            aimLamp(model);
+          } catch (error) {
+            console.warn('[lamp light] could not aim:', error);
+          }
           await place('mac pro', addMacPro(model, swap.desk, model.getObjectByName('floor')).catch((error) => {
             console.warn('[mac pro] failed to load:', error);
           }));
@@ -392,8 +432,18 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         }));
 
         // Hung at an authored spot of its own, so it needs nothing but somewhere to hang.
-        await place('wall frames', addWallFrames(model).catch((error) => {
+        const frames = await place('wall frames', addWallFrames(model).catch((error) => {
           console.warn('[wall frames] failed to load:', error);
+          return null;
+        }));
+
+        // Over the frames, on the same blank wall the outlet is set against.
+        await place('wall lamp', addWallLamp(
+          model,
+          backWall ?? model.getObjectByName('wall1'),
+          frames
+        ).catch((error) => {
+          console.warn('[wall lamp] failed to load:', error);
         }));
 
         // The site's story, on the back wall's outer face. Drawn, not loaded.
@@ -447,6 +497,8 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           console.warn('[carpet] failed to load:', error);
           return null;
         }));
+        // The rug is flat paint, which shows no shadow: it gets the room's own overlay.
+        if (carpet) addShadowOverlay(carpet);
 
         darkenScene(model);
 

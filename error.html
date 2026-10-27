@@ -9,22 +9,57 @@
     <!-- The same cube as the loading screen, fetched ahead of the script the same way. -->
     <link rel="preload" href="models/rubiksCube.glb" as="fetch" fetchpriority="high" crossorigin />
     <link rel="preload" href="draco/draco_decoder.wasm" as="fetch" fetchpriority="high" crossorigin />
+    <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- The theme on <html> before the first paint, as index.html sets it. -->
+    <script>
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem('workplace.theme'); } catch (e) { /* private mode */ }
+        if (theme !== 'dark' && theme !== 'light') {
+          theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
     <style>
-      /* The tokens index.html sets, so the two pages read as one site. */
+      /* The tokens index.html sets, so the two pages read as one site: the room's paper,
+         the cards laid on it and the black ink they are drawn in. */
       :root {
-        color-scheme: dark;
-        --bg: #0d0f13;
-        --ink: #e7e9ee;
-        --ink-dim: #98a1b2;
-        --ink-faint: #7d8595;
-        --accent: #6ea8fe;
+        color-scheme: light;
+        --bg: #ffffff;
+        --card: #ffffff;
+        --card-hover: #f1f2f4;
+        --pen: #0b0c0e;
+        --ink: #16181d;
+        --ink-dim: #2e3440;
+        --ink-faint: #4b5260;
+        --accent: #2f6fd6;
         --ease: cubic-bezier(.22, 1, .36, 1);
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #1f2226;
+        --card: #2a2d33;
+        --card-hover: #33373e;
+        --pen: #000000;
+        --ink: #e7e9ee;
+        --ink-dim: #c8ced8;
+        --ink-faint: #a6adba;
+        --accent: #6ea8fe;
+      }
+      @font-face {
+        font-family: "Caveat";
+        src: url("fonts/caveat.woff2") format("woff2");
+        font-display: block;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: var(--bg); }
       body {
         display: grid; place-content: center; padding: 24px 20px;
-        font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        /* The handwriting index.html is written in, a quarter up on a sans's sizes. */
+        font: 18px/1.5 "Caveat", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        /* Caveat's one thin weight, filled out with a hairline as on index.html. */
+        -webkit-text-stroke: .3px currentColor;
         color: var(--ink); text-align: center;
         -webkit-font-smoothing: antialiased;
       }
@@ -48,51 +83,37 @@
       #copy.in > :nth-child(3) { transition-delay: .2s; }
 
       #eyebrow {
-        margin: 8px 0 10px; font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase;
+        margin: 8px 0 10px; font-size: 18px; letter-spacing: .02em;
         color: var(--ink-dim);
       }
-      h1 { margin: 0 0 12px; font-size: clamp(22px, 4.4vw, 30px); font-weight: 600; letter-spacing: -.01em; }
-      #line { margin: 0 auto 26px; max-width: 42ch; color: var(--ink-dim); font-size: 14px; line-height: 1.6; }
+      h1 { margin: 0 0 12px; font-size: clamp(28px, 5.5vw, 38px); font-weight: 600; }
+      #line { margin: 0 auto 26px; max-width: 42ch; color: var(--ink-dim); font-size: 19px; line-height: 1.6; }
 
-      /* The pill the loading screen ends on — the same clear glass, and it arrives the
+      /* The pill the loading screen ends on — the same drawn card, and it arrives the
          same way: a point that swells into a disc and is drawn out into the pill
          (`dropIn` in `src/droplet.js`), which is why it starts unseen and nowrap. */
       #back-slot { height: 46px; display: grid; place-content: center; }
       #back {
         display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
         padding: 14px 30px; border-radius: 999px;
-        font-size: 13px; letter-spacing: .08em; text-transform: uppercase; text-decoration: none;
+        font-size: 18px; letter-spacing: .02em; text-decoration: none;
         color: var(--ink); opacity: 0;
-        transition: transform .25s ease, border-color .25s ease;
+        transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
       }
-      #back.glass:hover { transform: translateY(-1px); border-color: rgba(110, 168, 254, .6); }
-      #back:active { transform: scale(.97); }
-      .glass {
+      #back.sketch:hover { background: var(--card-hover); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pen); }
+      #back.sketch:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--pen); }
+      /* A drawn card: flat paper, a black marker outline and a hard ink shadow. */
+      .sketch {
         position: relative; overflow: hidden;
-        background:
-          linear-gradient(135deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .05) 45%, rgba(255, 255, 255, .12)),
-          rgba(13, 15, 19, .55);
-        -webkit-backdrop-filter: blur(22px) saturate(180%);
-        backdrop-filter: blur(22px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, .4);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, .6),
-          inset 0 -1px 0 rgba(255, 255, 255, .18),
-          inset 0 0 22px rgba(255, 255, 255, .12),
-          0 0 18px rgba(255, 255, 255, .1),
-          0 14px 36px rgba(0, 0, 0, .45);
+        background: var(--card); color: var(--ink);
+        border: 2px solid var(--pen);
+        box-shadow: 3px 3px 0 var(--pen);
       }
-      .glass::before {
-        content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
-        background:
-          radial-gradient(90px 40px at 12% 0%, rgba(255, 255, 255, .45), transparent 70%),
-          radial-gradient(70px 30px at 90% 100%, rgba(255, 255, 255, .3), transparent 70%);
-      }
-      .glass > * { position: relative; }
 
       #code {
         margin: 28px 0 0; min-height: 1.2em; color: var(--ink-faint);
         font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em;
+        -webkit-text-stroke: 0;
       }
     </style>
     <!-- With no script there is no cube and no arrival: everything is simply there. -->

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { QUALITY } from './quality.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { currentTheme, onThemeChange } from './theme.js';
 
 /**
  * How much of the ambient fill light is let through. Below 1 the shadows deepen
@@ -8,6 +9,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
  * read darker across the whole scene at once.
  */
 const AMBIENT_FILL = 0.78;
+
+/**
+ * The paper the room is drawn on, by the device's theme (`theme.js`): white on a light
+ * device, and on a dark one a deep slate rather than black, so the black ink at an
+ * object's edge still parts it from the paper. `ground` is the hemisphere light's lower
+ * colour, which follows the paper, so an underside reads as shaded on either.
+ */
+export const PAPER = {
+  light: { background: 0xffffff, ground: 0x8a8f99 },
+  dark: { background: 0x1f2226, ground: 0x1c1f26 },
+};
 
 /**
  * The key light's shadow map is sized by the device's tier (`quality.js`): a GPU pays
@@ -29,13 +41,30 @@ export function setupEnvironment(scene, renderer) {
   // under full strength so a shadow reads as a shadow rather than a faint smudge —
   // turn them up and the shadows wash out, not the highlights.
   scene.environmentIntensity = AMBIENT_FILL;
-  scene.background = new THREE.Color(0x0d0f13);
+  // The paper: the sketch theme (`sketch.js`) draws the room as ink on it.
+  scene.background = new THREE.Color();
   scene.fog = null;
 
-  const hemi = new THREE.HemisphereLight(0xaebbd4, 0x1c1f26, 0.3 * AMBIENT_FILL);
+  const hemi = new THREE.HemisphereLight(0xaebbd4, 0x000000, 0.3 * AMBIENT_FILL);
   scene.add(hemi);
 
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
+
+  /**
+   * Puts the room on the paper of `theme`. At night the room has no light of its own:
+   * the key light — the sun whose shadows slant across the walls — is off, and the
+   * ScreenBar over the main display is the light instead (`lampLight.js`).
+   */
+  function usePaper(theme) {
+    const paper = PAPER[theme] ?? PAPER.light;
+    scene.background.set(paper.background);
+    hemi.groundColor.set(paper.ground);
+    key.visible = theme !== 'dark';
+    refreshShadows();
+  }
+  usePaper(currentTheme());
+  onThemeChange(usePaper);
+
   key.castShadow = true;
   key.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
   key.shadow.bias = -0.0005;
@@ -43,6 +72,10 @@ export function setupEnvironment(scene, renderer) {
   scene.add(key);
   scene.add(key.target);
 
+  // A stand-in shadow catcher for a room with no floor of its own. Once the room's own
+  // shadow overlays are laid (`addRoomShadows()`), it is hidden (`hideGround()`): all it
+  // could still show is what falls outside the room — the walls' shadows by day, the
+  // lamp's past the room's open front at night.
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.ShadowMaterial({ opacity: 0.42 })
@@ -109,5 +142,11 @@ export function setupEnvironment(scene, renderer) {
     pmrem.dispose();
   }
 
-  return { grid, fitToBounds, refreshShadows, dispose, get bounds() { return bounds; } };
+  /** Hides the stand-in ground once the room catches its own shadows, so none leave it. */
+  function hideGround() {
+    ground.visible = false;
+    refreshShadows();
+  }
+
+  return { grid, fitToBounds, refreshShadows, hideGround, dispose, usePaper, get bounds() { return bounds; } };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sketchObject, STYLE } from './sketch.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MAIN_DISPLAY_ANCHOR } from './proDisplay.js';
 
@@ -84,56 +85,11 @@ export function steelMaterial() {
 }
 
 /**
- * Walnut for the turned dowels — grained on a canvas the way the WorkDesk3D project
- * does its tabletop, rather than a flat colour.
+ * Walnut for the turned dowels. A name for `STYLE.desk` to paint by: both pieces are
+ * drawn in the sketch theme, flat and inked.
  */
 function beechMaterial() {
-  const material = new THREE.MeshStandardMaterial({
-    name: 'accessory_walnut',
-    map: makeWalnutTexture(),
-    color: 0x8a6a4e,
-    roughness: 0.72,
-    metalness: 0.03,
-  });
-  material.userData.keepColor = true;
-  return material;
-}
-
-/**
- * A dark brown board with fine streaks and a few darker growth lines. The streaks
- * run down the canvas's Y, which on a cylinder is its length — so the grain follows
- * the dowel rather than banding around it.
- */
-function makeWalnutTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#4b3423';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let i = 0; i < 900; i += 1) {
-    const x = Math.random() * canvas.width;
-    const dark = Math.random() < 0.18;
-    ctx.strokeStyle = dark ? 'rgba(26, 15, 8, 0.55)' : 'rgba(108, 78, 51, 0.3)';
-    ctx.lineWidth = dark ? 0.8 + Math.random() : 0.4 + Math.random() * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    // A shallow wave, so the streaks aren't dead straight.
-    const amplitude = 3 + Math.random() * 9;
-    const phase = Math.random() * Math.PI * 2;
-    for (let y = 0; y <= canvas.height; y += 16) {
-      ctx.lineTo(x + Math.sin(phase + (y / canvas.height) * Math.PI * 2) * amplitude, y);
-    }
-    ctx.stroke();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  return texture;
+  return keep(new THREE.MeshStandardMaterial({ name: 'accessory_walnut', color: 0x8a6a4e }));
 }
 
 /** Dark speckled felt on the surfaces a laptop rests against. */
@@ -235,6 +191,7 @@ export function buildMonitorRiser() {
   // Where anything standing on the riser lands, measured rather than re-derived.
   addMarker(group, 'riser top', [0, RISER.legHeight + RISER.plate, 0]);
 
+  sketchObject(group, STYLE.desk);
   return group;
 }
 
@@ -296,6 +253,7 @@ export function buildLaptopStand() {
   add(foldHinge, box(STAND.shelfWidth - 2, STAND.feltThickness, STAND.topReturn * 0.8), felt,
       [0, STAND.feltThickness / 2, STAND.topReturn * 0.4], 'stand felt (top return)');
 
+  sketchObject(group, STYLE.desk);
   return group;
 }
 

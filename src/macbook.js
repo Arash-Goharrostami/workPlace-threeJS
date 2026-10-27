@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { STAND_SLOPE } from './deskAccessories.js';
 
 /**
@@ -11,16 +12,20 @@ import { STAND_SLOPE } from './deskAccessories.js';
  */
 
 /**
- * `npm run shrink -- macbookPro16 512 75 0.5 --coarse` takes it from 3.75 MB to 345 KB:
- * 180 KB of maps, 125 KB of geometry. The maps are capped at 512² and re-encoded — the
- * lid's screen content is drawn on its own plane by `resume/screen.js`, so the model's
- * own maps only dress the body — and the mesh is halved rather than gutted.
+ *     npm run shrink -- macbookPro16 512 75 0.5 --coarse \
+ *       --no-textures --keep-textures sfCQkHOWyrsLmor --prune-attributes
+ *
+ * takes it from 3.75 MB to 149 KB (345 KB before the sketch theme, 180 KB of it maps).
+ * Painted flat (`loadMacbook()`), the body shows no map, so only the screen's is kept —
+ * the lid's content is drawn over it by `resume/screen.js` anyway — and the UV sets
+ * nothing reads any more are pruned, which lets the weld and the halving work again.
  *
  * The halving is the judgement call. A `1024 85` pass with no simplify was 669 KB and
  * threw nothing away; an earlier pass reached 358 KB by decimating to 12,977 triangles
- * (ratio ≈ 0.12) and it looked wrong. 0.5 keeps the ports, keys and hinge and is the
- * furthest this mesh should be taken; the screen is found by area, not by name, so the
- * cut does not touch how the section frames it.
+ * (ratio ≈ 0.12) and it looked wrong, and even flat-painted 0.35 broke the trackpad's
+ * edge. 0.5 keeps the ports, keys and hinge and is the furthest this mesh should be
+ * taken; the screen is found by area, not by name, so the cut does not touch how the
+ * section frames it.
  */
 export const MODEL_URL = 'models/macbookPro16.glb';
 
@@ -50,16 +55,7 @@ const LID_Y = 0.03;
 export async function addMacbook(parent, stand) {
   if (!stand) return null;
 
-  const gltf = await loadGLB(MODEL_URL);
-
-  const macbook = gltf.scene;
-  macbook.name = 'MacBook_Pro_16';
-  macbook.scale.setScalar(SCALE);
-  macbook.traverse((node) => {
-    if (!node.isMesh) return;
-    node.castShadow = true;
-    node.receiveShadow = true;
-  });
+  const macbook = await loadMacbook();
 
   // Parent it before measuring: the model root carries an offset, so a box taken
   // while the machine is still detached would be in the wrong frame.
@@ -77,6 +73,22 @@ export async function addMacbook(parent, stand) {
   seatOnStand(macbook, base, stand);
   swingWithStand(macbook, stand);
 
+  return macbook;
+}
+
+/**
+ * Loads the machine in the sketch theme, at the room's scale: flat silver and charcoal
+ * by each material's own colour (`STYLE.macbook`), inked; the screen, which the résumé
+ * and the desktop are drawn over, left as it is.
+ */
+export async function loadMacbook() {
+  const macbook = (await loadGLB(MODEL_URL)).scene;
+  macbook.name = 'MacBook_Pro_16';
+  macbook.scale.setScalar(SCALE);
+  macbook.traverse((node) => {
+    if (node.isMesh) node.castShadow = true;
+  });
+  sketchObject(macbook, STYLE.macbook);
   return macbook;
 }
 

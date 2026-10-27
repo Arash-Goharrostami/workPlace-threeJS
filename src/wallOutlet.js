@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * A mains outlet on the blank back wall, behind the desk's right-hand return and
@@ -48,6 +49,8 @@ export async function addWallOutlet(parent, wall, floor) {
     node.castShadow = true;
     node.receiveShadow = true;
   });
+  // Drawn in the sketch theme: the white plate and its black sockets, flat and inked.
+  sketchObject(outlet, STYLE.own);
 
   // Parented before measuring: the model root carries an offset of its own, so a
   // box taken while the outlet is still detached would be in the wrong frame.

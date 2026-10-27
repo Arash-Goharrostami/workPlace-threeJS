@@ -1,5 +1,5 @@
 /**
- * The liquid-glass entrance shared by the begin prompt and the dock: a point that
+ * The entrance shared by the begin prompt and the dock: a point that
  * swells into a circle — a hair too far, then back — and is drawn out sideways into
  * its pill. Done with the Web Animations API rather than CSS because the pill's
  * resting width is only known once it is laid out, and `width` is what is animated.
@@ -13,7 +13,7 @@ export const SPRING_OVER = 'cubic-bezier(.34, 1.45, .5, 1)';
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 /**
- * The text inside an opened shape: unseen (`DIM`) while the glass opens, and once the
+ * The text inside an opened shape: unseen (`DIM`) while the shape opens, and once the
  * shape has settled each line lights up in turn, top to bottom, `REVEAL_STEP` ms
  * apart, each taking `REVEAL_MS`.
  */

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { maxAnisotropy } from './textures.js';
 import { loadGLB } from './gltfLoader.js';
 import { buildPhonePlayer, glassPanel } from './phonePlayer.js';
+import { sketchObject, STYLE } from './sketch.js';
+import { drawWallpaper, drawAppIcon, drawStatus, screenPalette, SCREEN_FONT } from './phoneScreen.js';
+import { loadFace } from './fonts.js';
+import { onThemeChange } from './theme.js';
 
 /**
  * The iPhone 15 Pro Max on the desk. The body (titanium band, back glass, camera
@@ -13,15 +17,22 @@ import { buildPhonePlayer, glassPanel } from './phonePlayer.js';
  * model brings, because `darkenScene()` would otherwise tint the titanium and, worse,
  * the lit screen.
  *
- * The wallpaper is the model's own. Run `npm run apple` to (re-)copy the icon art.
+ * The wallpaper, the app icons and the handwritten type are all drawn in code
+ * (`phoneScreen.js`); nothing on the screen is an image file.
  *
- * `npm run shrink -- iphone15ProMax 512 75 --size pIJKfZsazmcpEiU_emissive=1024 --coarse`
- * brings the model to 1.2 MB from a 5.7 MB source: every map at 512 or under, except the
- * wallpaper, which the camera comes down onto with the resume and is kept at 1024.
+ * The body is drawn in the sketch theme (`sketch.js`), painted flat, and the wallpaper
+ * is painted in code (`phoneScreen.js`), so none of the model's maps is shown any more.
+ * Cut from the 5.7 MB source with
+ *
+ *     npm run shrink:parts -- iphone15ProMax --drop <the seven hidden materials> \
+ *       --keep <the other twenty-nine> 1024 75 --coarse --no-textures
+ *
+ * to 185 KB (1.2 MB before the theme): no texture at all, and none of the parts
+ * `SKETCH_OPTIONS` hides — the second skin over the back glass, the lens elements, the
+ * cover glass and two near-invisible glass layers. The hide list stays, so a re-cut
+ * that keeps them still draws right. The display keeps its UVs, which the painted
+ * wallpaper is laid on.
  */
-
-/** Where `npm run apple` puts the icons. */
-const TEXTURE_DIR = 'textures/iphone/';
 
 export const MODEL_URL = 'models/iphone15ProMax.glb';
 
@@ -35,6 +46,28 @@ const MODEL_ISLAND_Y = 7.21;       // the Dynamic Island's centre
 // shrink, material names do.
 const MODEL_DISPLAY_MATERIAL = 'pIJKfZsazmcpEiU';
 const MODEL_COVER_GLASS = 'zFdeDaGNRwzccye';
+const MODEL_LOGO = 'dwrMminMXjXXeek';
+/** The painted wallpaper's width in pixels; its height follows the screen's aspect. */
+const WALLPAPER_WIDTH = 1000;
+/** The icons are drawn (`drawAppIcon()`) at this many pixels square. */
+const ICON_ART_SIZE = 256;
+/** How far the logo stands off the back glass once brought up onto it, in model cm. */
+const LOGO_PROUD = 0.003;
+
+/**
+ * How the sketch theme (`sketch.js`) draws the body. Sizes in the model's own units,
+ * centimetres.
+ */
+const SKETCH_OPTIONS = {
+  minSize: 0,
+  hide: [
+    // A second skin over the back glass, the logo cut out of its texture: painted, it
+    // was a solid sheet over the logo.
+    'oZRkkORNzkufnGD',
+    // The lens elements inside each camera, which inked as rings within rings.
+    'xNrofRCqOXXHVZt', 'jlzuBkUzuJqgiAK', 'yQQySPTfbEJufve',
+  ],
+};
 
 export const IPHONE_W = 0.0768;    // across the phone
 export const IPHONE_H = 0.1595;    // along it
@@ -49,12 +82,31 @@ export const IPHONE_TOTAL_D = IPHONE_D + BUMP_H;
 
 // The face everything drawn on the screen uses — geometric rather than the
 // system default.
-const TEXT_FONT = '"Avenir Next", "Futura", "Helvetica Neue", Helvetica, sans-serif';
+const TEXT_FONT = SCREEN_FONT;
+
+/**
+ * Moves `mesh` along the model's z (out of the back) until it stands `LOGO_PROUD` off
+ * the back glass. The shift is worked out in the model's frame and carried into the
+ * mesh's own, which the exporter turned.
+ */
+function liftOntoBack(model, mesh) {
+  model.updateMatrixWorld(true);
+  const toModel = new THREE.Matrix4().copy(model.matrixWorld).invert().multiply(mesh.matrixWorld);
+  mesh.geometry.computeBoundingBox();
+  const box = mesh.geometry.boundingBox.clone().applyMatrix4(toModel);
+  const shift = new THREE.Vector3(0, 0, MODEL_BACK_Z + LOGO_PROUD - box.max.z)
+    .applyMatrix3(new THREE.Matrix3().setFromMatrix4(toModel).invert());
+  mesh.geometry.translate(shift.x, shift.y, shift.z);
+}
 
 export async function buildIphone15Pro() {
   const root = new THREE.Group();
   root.name = 'iphone-15-pro-max';
   const gltf = await loadGLB(MODEL_URL);
+
+  // What is painted in the theme's colours (`phoneScreen.js`), to paint again when the
+  // device theme changes.
+  const repaints = [];
 
   const M = {
     island: new THREE.MeshStandardMaterial({ name: 'iphone_dynamic_island', color: 0x000000, roughness: 0.3, metalness: 0 }),
@@ -69,16 +121,6 @@ export async function buildIphone15Pro() {
     pageDotDim: new THREE.MeshStandardMaterial({
       name: 'iphone_page_dot_dim', color: 0x0b0e12, roughness: 0.35, metalness: 0,
       emissive: 0x5b6470, emissiveIntensity: 0.7,
-    }),
-    // The status bar's glyphs: white-ish and self-lit, like the rest of the UI.
-    status: new THREE.MeshStandardMaterial({
-      name: 'iphone_status', color: 0x0b0e12, roughness: 0.35, metalness: 0,
-      emissive: 0xdfe7f0, emissiveIntensity: 0.9,
-    }),
-    // The empty part of the battery: the same glyph colour, dimmed right down.
-    statusDim: new THREE.MeshStandardMaterial({
-      name: 'iphone_status_dim', color: 0x0b0e12, roughness: 0.35, metalness: 0,
-      emissive: 0x33404f, emissiveIntensity: 0.7,
     }),
   };
 
@@ -143,15 +185,41 @@ export async function buildIphone15Pro() {
     // The screen's cover glass is see-through and glossy: it carried the lamp
     // across the display as a white blob. The display under it is the surface.
     if (node.material.name === MODEL_COVER_GLASS) node.visible = false;
-    // The model's own display is the wallpaper: the phone's default, lit by
-    // its emissive map so it does not go dark where the room's lights miss it.
+    // The Apple logo sits inside the back glass and showed through it; the sketch paints
+    // the glass solid, so the logo is brought up onto its face.
+    if (node.material.name === MODEL_LOGO) liftOntoBack(model, node);
+    // The model's display carries the wallpaper, painted here (`phoneScreen.js`) — an
+    // anime sky by day or by night — and lit by its emissive map alone, at its own
+    // colours, so it does not go dark where the room's lights miss it.
     if (node.material.name === MODEL_DISPLAY_MATERIAL) {
-      node.material.roughness = 0.9;
-      node.material.metalness = 0;
-      node.material.emissive.set(0xffffff);
-      node.material.emissiveIntensity = 0.7;
+      const canvas = document.createElement('canvas');
+      canvas.width = WALLPAPER_WIDTH;
+      canvas.height = Math.round(WALLPAPER_WIDTH * (MODEL_SCREEN.l / MODEL_SCREEN.w));
+      const wallpaper = new THREE.CanvasTexture(canvas);
+      wallpaper.colorSpace = THREE.SRGBColorSpace;
+      wallpaper.anisotropy = maxAnisotropy();
+      const paint = () => {
+        drawWallpaper(canvas);
+        wallpaper.needsUpdate = true;
+      };
+      paint();
+      repaints.push(paint);
+      const mat = node.material;
+      mat.map = null;
+      mat.color.set(0x000000);
+      mat.roughness = 0.9;
+      mat.metalness = 0;
+      mat.emissive.set(0xffffff);
+      mat.emissiveMap?.dispose();
+      mat.emissiveMap = wallpaper;
+      mat.emissiveIntensity = 1;
+      mat.toneMapped = false;
+      mat.needsUpdate = true;
     }
   });
+  // The body in the sketch theme: flat paint and ink. Only the model — the lit display
+  // (the biggest glowing mesh) is left as it is, and so is everything drawn on it here.
+  sketchObject(model, STYLE.iphone, SKETCH_OPTIONS);
   body.add(model);
 
   // The face of the screen glass: everything drawn on the display stacks up from it.
@@ -195,75 +263,34 @@ export async function buildIphone15Pro() {
     dot.position.set((i - (PAGES - 1) / 2) * DOT_GAP, SCREEN_Y + 0.0001, dotsZ);
   }
 
-  // The artwork in assets/icons/, in the order it reads on screen from the
-  // left. The body carries a half turn, so the row runs back to front against
-  // the model's own x — index 1 is the rightmost tile, which is why this list
-  // is the on-screen order reversed.
-  const ICON_ART = [
-    'Phone_iOS.png',
-    'Message_iOS.png',
-    'Telegram_iOS.png',
-    'Instagram_iOS.png',
-  ].reverse();
+  // The dock's apps, in the order they read on screen from the left. The body
+  // carries a half turn, so the row runs back to front against the model's own x —
+  // index 1 is the rightmost tile, which is why this list is the on-screen order
+  // reversed.
+  const ICON_ART = ['Phone', 'Message', 'Telegram', 'Instagram'].reverse();
 
-  // Some of the files carry transparent padding around the artwork, which
-  // leaves those tiles looking smaller than the rest. Rather than trimming the
-  // files, each one is measured on load and cropped to the box its opaque
-  // pixels actually occupy — so any icon dropped in here fills its tile,
-  // padded or not.
-  function loadIconTexture(url, mat) {
-    const img = new Image();
-    img.onload = () => {
-      const full = document.createElement('canvas');
-      full.width = img.width;
-      full.height = img.height;
-      const fc = full.getContext('2d');
-      fc.drawImage(img, 0, 0);
-      const { data } = fc.getImageData(0, 0, img.width, img.height);
-
-      let minX = img.width, minY = img.height, maxX = -1, maxY = -1;
-      for (let y = 0; y < img.height; y += 1) {
-        for (let x = 0; x < img.width; x += 1) {
-          if (data[(y * img.width + x) * 4 + 3] > 8) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      // A fully opaque file has nothing to trim; use it whole.
-      if (maxX < 0) { minX = 0; minY = 0; maxX = img.width - 1; maxY = img.height - 1; }
-
-      const w = maxX - minX + 1, h = maxY - minY + 1;
-      const cropped = document.createElement('canvas');
-      cropped.width = w;
-      cropped.height = h;
-      cropped.getContext('2d').drawImage(full, minX, minY, w, h, 0, 0, w, h);
-
-      const tex = new THREE.CanvasTexture(cropped);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAnisotropy();
-      // Extruded UVs are the shape's own meters, so the art is scaled to the
-      // tile and offset by a half, or it lands half a meter off the tile.
-      tex.center.set(0, 0);
-      tex.repeat.set(1 / ICON, 1 / ICON);
-      tex.offset.set(0.5, 0.5);
-      tex.rotation = Math.PI;
-
-      mat.map = tex;
-      mat.emissiveMap = tex;
-      mat.needsUpdate = true;
-    };
-    img.src = url;
+  /** An app's icon, drawn (`phoneScreen.js`) and laid on its tile. */
+  function iconTexture(app, mat) {
+    const tex = new THREE.CanvasTexture(drawAppIcon(app, ICON_ART_SIZE));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy();
+    // Extruded UVs are the shape's own meters, so the art is scaled to the
+    // tile and offset by a half, or it lands half a meter off the tile.
+    tex.center.set(0, 0);
+    tex.repeat.set(1 / ICON, 1 / ICON);
+    tex.offset.set(0.5, 0.5);
+    tex.rotation = Math.PI;
+    mat.map = tex;
+    mat.emissiveMap = tex;
+    mat.needsUpdate = true;
   }
 
-  ICON_ART.forEach((url, i) => {
+  ICON_ART.forEach((app, i) => {
     const mat = keep(new THREE.MeshStandardMaterial({
       name: `iphone_icon_${i + 1}`, color: 0x000000, roughness: 0.35, metalness: 0,
       emissive: 0xffffff, emissiveIntensity: 0.95, transparent: true,
     }));
-    loadIconTexture(TEXTURE_DIR + url, mat);
+    iconTexture(app, mat);
     // Centred as a row: four tiles and the gaps between them, laid out from
     // the middle so the dock stays symmetric whatever the sizes above are.
     const x = (i - 1.5) * (ICON + ICON_GAP);
@@ -301,10 +328,10 @@ export async function buildIphone15Pro() {
   // each with its name underneath. Same tile size and spacing as the dock, so
   // the two rows line up with each other.
   const HOME_APPS = [
-    { file: 'Github_iOS.png', label: 'GitHub' },
-    { file: 'Gmail_iOS.png', label: 'Gmail' },
-    { file: 'Linkedin_iOS.png', label: 'LinkedIn' },
-    { file: 'Whatsapp_iOS.png', label: 'WhatsApp' },
+    { app: 'Github', label: 'GitHub' },
+    { app: 'Gmail', label: 'Gmail' },
+    { app: 'Linkedin', label: 'LinkedIn' },
+    { app: 'Whatsapp', label: 'WhatsApp' },
   ].reverse();   // on-screen order reversed, as the dock's list is
 
   // Just above the dock.
@@ -318,26 +345,30 @@ export async function buildIphone15Pro() {
     canvas.width = 512;
     canvas.height = 128;
     const c = canvas.getContext('2d');
-    const px = 58;
-    c.font = `500 ${px}px ${TEXT_FONT}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = '#ffffff';
-    const draw = () => c.fillText(text, canvas.width / 2, canvas.height / 2);
-    c.shadowColor = 'rgba(0, 0, 0, 0.85)';
-    c.shadowBlur = px * 0.22;
-    draw();
-    draw();
-    c.shadowBlur = 0;
-    draw();
-
+    // Caveat runs small against a sans at the same size.
+    const px = 74;
     const tex = new THREE.CanvasTexture(canvas);
+    // In the theme's ink, flat: on a painted wallpaper a label needs no shadow to read.
+    const paint = () => {
+      c.clearRect(0, 0, canvas.width, canvas.height);
+      c.font = `600 ${px}px ${TEXT_FONT}`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillStyle = screenPalette().ink;
+      c.fillText(text, canvas.width / 2, canvas.height / 2);
+      tex.needsUpdate = true;
+    };
+    paint();
+    repaints.push(paint);
+
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = maxAnisotropy();
     const mat = keep(new THREE.MeshStandardMaterial({
       name: `iphone_${name}`, color: 0x000000, roughness: 0.4, metalness: 0,
       emissive: 0xffffff, emissiveIntensity: 1.0,
-      map: tex, emissiveMap: tex, alphaMap: tex,
+      // The canvas's own alpha is the cut-out, not an alphaMap: that reads the green
+      // channel, and ink is drawn dark — as an alphaMap it would vanish.
+      map: tex, emissiveMap: tex,
       transparent: true, depthWrite: false,
     }));
     // The panel's height follows the canvas's aspect, so the text is never
@@ -350,12 +381,12 @@ export async function buildIphone15Pro() {
     return mesh;
   }
 
-  HOME_APPS.forEach(({ file, label }, i) => {
+  HOME_APPS.forEach(({ app, label }, i) => {
     const mat = keep(new THREE.MeshStandardMaterial({
       name: `iphone_home_icon_${i + 1}`, color: 0x000000, roughness: 0.35, metalness: 0,
       emissive: 0xffffff, emissiveIntensity: 0.95, transparent: true,
     }));
-    loadIconTexture(TEXTURE_DIR + file, mat);
+    iconTexture(app, mat);
     const x = (i - 1.5) * (ICON + ICON_GAP);
     const icon = slab(ICON, ICON, 0.0002, 0.0028, mat,
       `iphone-home-icon-${i + 1}`, body);
@@ -397,41 +428,22 @@ export async function buildIphone15Pro() {
       c.font = `${weight} ${px}px ${TEXT_FONT}`;
       c.textAlign = align;
       c.textBaseline = 'middle';
-      // A drop shadow cast down and to the right, then a soft halo right under
-      // the glyphs: the wallpaper behind them is busy and bright in places, and
-      // white on white is hard to read. The text is drawn once per shadow and
-      // then once clean on top, so the shadows stay behind the letters.
-      c.fillStyle = '#ffffff';
-      const text = read();
+      // In the theme's ink, flat: the painted wallpaper is calm enough not to need
+      // the drop shadow and halo the photo one did.
+      c.fillStyle = screenPalette().ink;
       const drawX = align === 'center' ? canvas.width / 2 : 24;
-      const draw = () => c.fillText(text, drawX, canvas.height / 2);
-
-      c.shadowColor = 'rgba(0, 0, 0, 0.85)';
-      c.shadowBlur = px * 0.2;
-      c.shadowOffsetX = px * 0.07;
-      c.shadowOffsetY = px * 0.085;
-      draw();
-      // The offset shadow twice over: canvas caps a single pass at the
-      // shadow's own alpha, so drawing it again is what actually deepens it.
-      draw();
-
-      c.shadowOffsetX = 0;
-      c.shadowOffsetY = 0;
-      c.shadowColor = 'rgba(0, 0, 0, 0.85)';
-      c.shadowBlur = px * 0.38;
-      draw();
-      draw();
-
-      c.shadowBlur = 0;
-      draw();
+      c.fillText(read(), drawX, canvas.height / 2);
       tex.needsUpdate = true;
     };
     paint();
+    repaints.push(paint);
 
     const mat = keep(new THREE.MeshStandardMaterial({
       name: `iphone_${name}`, color: 0x000000, roughness: 0.4, metalness: 0,
       emissive: 0xffffff, emissiveIntensity: 1.0,
-      map: tex, emissiveMap: tex, alphaMap: tex,
+      // The canvas's own alpha is the cut-out, not an alphaMap: that reads the green
+      // channel, and ink is drawn dark — as an alphaMap it would vanish.
+      map: tex, emissiveMap: tex,
       transparent: true, depthWrite: false,
     }));
     // The panel's height follows the canvas's own aspect rather than being
@@ -454,7 +466,7 @@ export async function buildIphone15Pro() {
   // width is what sizes the glyphs: the canvas aspect fixes the panel's height
   // to a quarter of it, so a narrower panel is a smaller clock.
   const CLOCK_W = 0.021;
-  const repaintClock = textPanel(300, 600, CLOCK_W, ISLAND_Z,
+  const repaintClock = textPanel(380, 700, CLOCK_W, ISLAND_Z,
     'iphone-clock', clockText, 'center');
   // Checked once a second but only redrawn when the time it would draw has
   // actually changed — so the minute rolls over within a second of the real
@@ -469,48 +481,46 @@ export async function buildIphone15Pro() {
   }, 1000);
 
   // ---- status bar, in the panel's top corner -----------------------------
-  // Signal bars and a battery, on the strip of screen beside the island. The
-  // row is laid out right-to-left and then flipped across the panel by MIRROR,
-  // so which corner it lives in is one sign rather than a rewrite, and its
-  // whole size is the one STATUS_S factor.
+  // Signal bars and a battery, on the strip of screen beside the island, drawn as
+  // marker strokes on one panel (`drawStatus()` in `phoneScreen.js`). Its extent is
+  // the one the solid bars and battery once took: laid out right-to-left and then
+  // flipped across the panel by MIRROR, so which corner it lives in is one sign, and
+  // its whole size is the one STATUS_S factor.
   const STATUS_S = 0.7;                          // everything scaled down
   const MIRROR = -1;                             // 1 puts it back on the right
   const STATUS_Y = SCREEN_Y + 0.0001;
   const STATUS_EDGE = DISPLAY_W / 2 - 0.003;     // inset from the panel's edge
   const STATUS_BASE = ISLAND_Z - 0.0015;         // the glyphs' common baseline
-
-  // The battery: a dim shell with a lit fill inside it and a cap on the end.
   const BATT_W = 0.0074 * STATUS_S, BATT_L = 0.0036 * STATUS_S;
-  const battShell = slab(BATT_W, BATT_L, 0.0002, 0.0005, M.statusDim,
-    'iphone-status-battery', body);
   const battX = STATUS_EDGE - BATT_W / 2;
-  battShell.position.set(MIRROR * battX, STATUS_Y, STATUS_BASE + BATT_L / 2);
-
-  const FILL = 0.62;                             // how full it is drawn
-  const fillTrack = BATT_W - 0.0008;
-  const fill = slab(fillTrack * FILL, BATT_L - 0.0008, 0.0002, 0.00025,
-    M.status, 'iphone-status-battery-fill', body);
-  // Filling from the left end, so the empty part is at the cap end.
-  fill.position.set(MIRROR * (battX - fillTrack * (1 - FILL) / 2),
-    STATUS_Y + 0.0001, STATUS_BASE + BATT_L / 2);
-
-  const cap = add(new THREE.BoxGeometry(0.0005, 0.0002, 0.001), M.statusDim,
-    'iphone-status-battery-cap', body);
-  cap.position.set(MIRROR * (battX + BATT_W / 2 + 0.00025), STATUS_Y,
-    STATUS_BASE + BATT_L / 2);
-
-  // Four signal bars stepping up beside the battery, on the same baseline so
-  // their tops make the staircase.
   const BAR_W = 0.0008 * STATUS_S, BAR_GAP = 0.0005 * STATUS_S;
-  const BAR_L = [0.0012, 0.0018, 0.0024, 0.003].map((l) => l * STATUS_S);
   const barsRight = battX - BATT_W / 2 - 0.0018;
-  BAR_L.forEach((len, i) => {
-    // The tallest bar is the one nearest the battery.
-    const x = barsRight - (BAR_L.length - 1 - i) * (BAR_W + BAR_GAP);
-    const bar = slab(BAR_W, len, 0.0002, 0.0002, M.status,
-      `iphone-status-signal-${i + 1}`, body);
-    bar.position.set(MIRROR * x, STATUS_Y, STATUS_BASE + len / 2);
-  });
+  const statusRight = battX + BATT_W / 2 + 0.0006;
+  const statusLeft = barsRight - 3 * (BAR_W + BAR_GAP) - BAR_W;
+  const STATUS_W = statusRight - statusLeft;
+
+  const statusCanvas = document.createElement('canvas');
+  statusCanvas.width = 512;
+  statusCanvas.height = 160;
+  const statusTex = new THREE.CanvasTexture(statusCanvas);
+  statusTex.colorSpace = THREE.SRGBColorSpace;
+  statusTex.anisotropy = maxAnisotropy();
+  const paintStatus = () => {
+    drawStatus(statusCanvas, screenPalette().ink);
+    statusTex.needsUpdate = true;
+  };
+  paintStatus();
+  repaints.push(paintStatus);
+  const statusGeo = new THREE.PlaneGeometry(STATUS_W, STATUS_W * (statusCanvas.height / statusCanvas.width));
+  // Laid flat and turned to read the right way round, as the clock's panel is.
+  statusGeo.rotateX(-Math.PI / 2);
+  statusGeo.rotateY(Math.PI);
+  const status = add(statusGeo, keep(new THREE.MeshStandardMaterial({
+    name: 'iphone_status', color: 0x000000, roughness: 0.4, metalness: 0,
+    emissive: 0xffffff, emissiveIntensity: 1, map: statusTex, emissiveMap: statusTex,
+    transparent: true, depthWrite: false,
+  })), 'iphone-status', body);
+  status.position.set(MIRROR * (statusLeft + statusRight) / 2, STATUS_Y, STATUS_BASE + BATT_L / 2);
 
   // ---- the Now Playing card ---------------------------------------------
   // The iOS media widget, filling the empty screen between the island and the app row.
@@ -518,11 +528,28 @@ export async function buildIphone15Pro() {
   // finds the card through the handle left on the root here.
   root.userData.player = buildPhonePlayer(body, { screenY: SCREEN_Y });
 
+  // The page indicator's dots, in the theme's ink.
+  const glyphs = () => {
+    const { glyph, glyphDim } = screenPalette();
+    M.pageDot.emissive.set(glyph);
+    M.pageDotDim.emissive.set(glyphDim);
+  };
+  glyphs();
+  repaints.push(glyphs);
+  const repaint = () => {
+    for (const paint of repaints) paint();
+  };
+  onThemeChange(repaint);
+  // The text is first drawn before the handwritten face is in: drawn again once it is.
+  loadFace('Caveat').then(repaint);
+
   return root;
 }
 
 /** These colours are authored, not inherited — darkenScene() must not re-tint them. */
 function keep(material) {
   material.userData.keepColor = true;
+  // Painted colours, shown as painted: the screen is drawn, not lit through a lens.
+  material.toneMapped = false;
   return material;
 }

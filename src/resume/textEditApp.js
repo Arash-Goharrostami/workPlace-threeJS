@@ -1,4 +1,7 @@
-import { blocks, INK, INK_DIM, INK_FAINT, ACCENT, LINE, FONT, SCALE } from './screen.js';
+import { blocks, withLook, loadIconsFor, SCALE, BEZEL } from './screen.js';
+import { SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { currentTheme, onThemeChange } from '../theme.js';
+import { loadFace } from '../fonts.js';
 import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
 
 /**
@@ -26,12 +29,20 @@ import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
 const FILENAME = 'summary.rtf';
 
 /**
- * Where the window's own edges sit. The top is the menu bar's own depth plus a hair of
- * gap, read from `desktop.js` rather than measured; the bottom is a thin margin. Both
- * match the Notes window, so the two screens in the room are plainly the same Mac.
+ * Where the window's own edges sit: right under the menu bar, whose depth is read from
+ * `desktop.js` rather than measured, and down to the screen's bottom — as the Notes
+ * window on the main display sits, so the two screens are plainly the same Mac.
  */
-const insetTop = (W, H) => menuBarHeight(W, H) + H * 0.004;
-const INSET_BOTTOM = 0.008;
+const insetTop = (W, H) => menuBarHeight(W, H);
+
+/**
+ * The black rim the window adds down its left and right, in canvas pixels. The picture
+ * is set inside the glass by the same share of each side (`BEZEL`), which on this
+ * portrait screen leaves the sides far thinner than the top and bottom; this is the
+ * difference, so the bezel reads the same all round (Notes adds its rim above and below,
+ * the main display being wide). `inset` is the section's share.
+ */
+const rim = (W, H, inset) => Math.max(0, Math.round((inset * (H - W)) / (1 - 2 * inset)));
 
 /**
  * The window's three chrome bands, in multiples of the menu bar's depth rather than as
@@ -43,12 +54,89 @@ const TITLE = 1.25;
 const TOOLBAR = 1.5;
 const RULER = 0.72;
 
-/** The window's own greys — TextEdit in dark mode, a shade off the page's ground. */
-const CHROME = '#282a30';
-const TOOLBAR_BG = '#2e3138';
-const RULER_BG = '#26282e';
-const PAGE_BG = '#1c1e23';
-const CONTROL = '#3a3d45';
+/**
+ * The window's tones per theme, in the style of the Notes window and the MacBook's
+ * (`notesApp.js`, `stackApp.js`): TextEdit's own greys on a dark room, bright neutrals
+ * on a light one, a soft line rather than the room's black ink. `toolbar` and `ruler`
+ * are its two bands under the title bar, `control` the popups' and buttons' fill and
+ * `controlLit` a lit popup's, `tick` and `tab` the ruler's marks, `sep` the hairline
+ * between buttons, `swatch` the colour well. `palette` is what the document's blocks
+ * are drawn in (`withLook()` in `screen.js`): flat cards in place of glass.
+ */
+const TONES = {
+  light: {
+    chrome: '#f6f6f4',
+    toolbar: '#f1f1ef',
+    ruler: '#ececea',
+    page: '#fcfcfb',
+    control: '#e2e2df',
+    controlLit: '#d4d4d0',
+    line: 'rgba(22, 24, 28, 0.16)',
+    menu: 'rgba(252, 252, 251, 0.35)',
+    ink: '#16181c',
+    dim: 'rgba(22, 24, 28, 0.62)',
+    faint: 'rgba(22, 24, 28, 0.45)',
+    accent: '#2c5bb3',
+    rail: 'rgba(22, 24, 28, 0.08)',
+    tick: 'rgba(22, 24, 28, 0.32)',
+    tab: 'rgba(22, 24, 28, 0.5)',
+    sep: 'rgba(22, 24, 28, 0.14)',
+    swatch: '#16181c',
+    palette: {
+      ink: '#16181c',
+      dim: 'rgba(22, 24, 28, 0.62)',
+      faint: 'rgba(22, 24, 28, 0.45)',
+      accent: '#2c5bb3',
+      accentTint: 'rgba(44, 91, 179, 0.10)',
+      accentLine: 'rgba(44, 91, 179, 0.35)',
+      line: 'rgba(22, 24, 28, 0.16)',
+      ground: '#fcfcfb',
+      cell: 'rgba(22, 24, 28, 0.025)',
+      card: '#ffffff',
+      flat: true,
+    },
+  },
+  dark: {
+    chrome: '#282a30',
+    toolbar: '#2e3138',
+    ruler: '#26282e',
+    page: '#1c1e23',
+    control: '#3a3d45',
+    controlLit: '#4b4f59',
+    line: 'rgba(255, 255, 255, 0.14)',
+    menu: 'rgba(28, 30, 35, 0.55)',
+    ink: '#f3eee2',
+    dim: 'rgba(243, 238, 226, 0.62)',
+    faint: 'rgba(243, 238, 226, 0.45)',
+    accent: '#8ab4f8',
+    rail: 'rgba(243, 238, 226, 0.08)',
+    tick: 'rgba(255, 255, 255, 0.32)',
+    tab: 'rgba(255, 255, 255, 0.55)',
+    sep: 'rgba(0, 0, 0, 0.35)',
+    swatch: '#ffffff',
+    palette: {
+      ink: '#f3eee2',
+      dim: 'rgba(243, 238, 226, 0.62)',
+      faint: 'rgba(243, 238, 226, 0.45)',
+      accent: '#8ab4f8',
+      accentTint: 'rgba(138, 180, 248, 0.13)',
+      accentLine: 'rgba(138, 180, 248, 0.35)',
+      line: 'rgba(255, 255, 255, 0.14)',
+      ground: '#1c1e23',
+      cell: 'rgba(255, 255, 255, 0.03)',
+      card: '#26282e',
+      flat: true,
+    },
+  },
+};
+
+/** The look in force for this frame — set at the top of every `render()`. */
+const look = () => TONES[currentTheme()] ?? TONES.light;
+let T = look();
+
+/** The handwritten face the other Mac screens are set in, and how much larger: Caveat runs small. */
+const FONT = SCREEN_FONT;
+const TYPE = 1.18;
 
 /** The traffic lights, in their order across the corner. */
 const LIGHTS = ['#ff5f57', '#febc2e', '#28c840'];
@@ -78,16 +166,21 @@ export function createTextEditApp(section, view) {
     /** Draws the whole window. Cheap enough to run per interaction — it is one frame. */
     render() {
       const ctx = view.getContext('2d');
-      const W = view.width;
       const H = view.height;
 
-      // The whole canvas, the menu bar's strip included — it is drawn onto this one at
-      // the end of the frame.
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(0, 0, W, H);
+      // The desktop under everything, the menu bar's strip included — the bar is drawn
+      // over it at the end of the frame.
+      T = look();
+      ctx.drawImage(wallpaperFor(currentTheme(), view.width, H), 0, 0);
+
+      // Everything else inside the rim down either side (see `rim()`).
+      const r = rim(view.width, H, section.screenInset ?? BEZEL);
+      const W = view.width - r * 2;
+      ctx.save();
+      ctx.translate(r, 0);
 
       const top = insetTop(W, H);
-      const bottom = H * (1 - INSET_BOTTOM);
+      const bottom = H;
       const height = bottom - top;
 
       const bar = menuBarHeight(W, H);
@@ -97,10 +190,11 @@ export function createTextEditApp(section, view) {
 
       ctx.save();
       ctx.beginPath();
-      ctx.roundRect(0, top, W, height, height * 0.012);
+      // Rounded like the other Mac screens' windows.
+      ctx.roundRect(0, top, W, height, view.width * 0.009);
       ctx.clip();
 
-      ctx.fillStyle = PAGE_BG;
+      ctx.fillStyle = T.page;
       ctx.fillRect(0, top, W, height);
 
       body = {
@@ -120,7 +214,18 @@ export function createTextEditApp(section, view) {
       // The menu bar last, on this same canvas rather than on a plane of its own: that
       // is what keeps it square with the window under it and stops it running out over
       // the bezel, and it inherits the section plane's flat, unlit material.
-      drawMenuBar(ctx, W, H, 'TextEdit');
+      drawMenuBar(ctx, W, H, 'TextEdit', undefined, false, {
+        fill: T.menu,
+        ink: T.ink,
+        font: FONT,
+        scale: TYPE,
+        rule: T.line,
+      });
+      ctx.restore();
+      // The rim down either side is bezel, not screen.
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, r, H);
+      ctx.fillRect(view.width - r, 0, r, H);
     },
 
     /**
@@ -186,27 +291,30 @@ export function createTextEditApp(section, view) {
    */
   function layout() {
     const W = Math.floor(body.w);
-    if (laid && laid.width === W) return laid;
+    const theme = currentTheme();
+    if (laid && laid.width === W && laid.theme === theme) return laid;
 
-    const u = W * (section.screenScale ?? 1);
+    const u = W * (section.screenScale ?? 1) * TYPE;
+    const style = { palette: T.palette, face: FONT };
     const pad = u * SCALE.pad;
 
     const measure = document.createElement('canvas').getContext('2d');
     measure.textBaseline = 'top';
     const height = Math.max(
       Math.floor(body.h),
-      Math.ceil(paint(measure, pad, u, W, false) + pad)
+      Math.ceil(withLook(style, () => paint(measure, pad, u, W, false)) + pad)
     );
 
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = PAGE_BG;
+    ctx.fillStyle = T.page;
     ctx.fillRect(0, 0, W, height);
     ctx.textBaseline = 'top';
-    paint(ctx, pad, u, W, true);
+    withLook(style, () => paint(ctx, pad, u, W, true));
 
+    canvas.theme = theme;
     laid = canvas;
     return canvas;
   }
@@ -219,9 +327,9 @@ export function createTextEditApp(section, view) {
   function paint(ctx, pad, u, W, on) {
     let y = pad * 0.9;
 
-    ctx.font = `600 ${u * SCALE.title}px ${FONT}`;
+    ctx.font = `600 ${u * SCALE.title * TYPE}px ${FONT}`;
     if (on) {
-      ctx.fillStyle = INK;
+      ctx.fillStyle = T.ink;
       ctx.fillText(section.title, pad, y);
     }
     y += u * SCALE.title * 1.5;
@@ -233,7 +341,7 @@ export function createTextEditApp(section, view) {
 
   /** The title bar: the traffic lights, and what is open beside them. */
   function drawTitleBar(ctx, W, top, h) {
-    ctx.fillStyle = CHROME;
+    ctx.fillStyle = T.chrome;
     ctx.fillRect(0, top, W, h);
 
     const mid = top + h / 2;
@@ -251,8 +359,8 @@ export function createTextEditApp(section, view) {
     glyphDoc(ctx, x, mid, h * 0.42);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `600 ${h * 0.34}px ${FONT}`;
-    ctx.fillStyle = INK;
+    ctx.font = `600 ${h * 0.34 * TYPE}px ${FONT}`;
+    ctx.fillStyle = T.ink;
     ctx.fillText(FILENAME, x + h * 0.45, mid);
     ctx.textBaseline = 'top';
   }
@@ -263,9 +371,9 @@ export function createTextEditApp(section, view) {
    * fall out of step with itself.
    */
   function drawToolbar(ctx, W, top, h) {
-    ctx.fillStyle = TOOLBAR_BG;
+    ctx.fillStyle = T.toolbar;
     ctx.fillRect(0, top, W, h);
-    ctx.fillStyle = LINE;
+    ctx.fillStyle = T.line;
     ctx.fillRect(0, top + h - Math.max(1, h * 0.03), W, Math.max(1, h * 0.03));
 
     const mid = top + h / 2;
@@ -284,7 +392,7 @@ export function createTextEditApp(section, view) {
     x += size * 4 + gap;
 
     // The fill swatch and the struck A that sets the type's colour.
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = T.swatch;
     round(ctx, x, mid - size * 0.36, size * 0.72, size * 0.72, size * 0.16);
     ctx.fill();
     x += size * 0.72 + gap * 0.8;
@@ -308,7 +416,7 @@ export function createTextEditApp(section, view) {
 
     glyphPen(ctx, x + size * 0.4, mid, size * 0.5);
     x += size;
-    ctx.strokeStyle = INK_DIM;
+    ctx.strokeStyle = T.dim;
     ctx.lineWidth = Math.max(1, size * 0.07);
     ctx.beginPath();
     ctx.arc(x + size * 0.4, mid, size * 0.26, 0, Math.PI * 2);
@@ -320,15 +428,15 @@ export function createTextEditApp(section, view) {
 
   /** The ruler: the tab marks, the numbered scale, and the indent marker at the end. */
   function drawRuler(ctx, W, top, h) {
-    ctx.fillStyle = RULER_BG;
+    ctx.fillStyle = T.ruler;
     ctx.fillRect(0, top, W, h);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
-    ctx.fillStyle = INK_FAINT;
+    ctx.strokeStyle = T.tick;
+    ctx.fillStyle = T.faint;
     ctx.lineWidth = Math.max(1, h * 0.04);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `400 ${h * 0.34}px ${FONT}`;
+    ctx.font = `400 ${h * 0.34 * TYPE}px ${FONT}`;
 
     // Two per inch, as TextEdit's scale runs, numbered on the even marks — but only as
     // many as the glass has room for: 62 of them across the portrait panel put the
@@ -346,7 +454,7 @@ export function createTextEditApp(section, view) {
     }
 
     // The default tab stops down the first stretch of the ruler, and the right indent.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillStyle = T.tab;
     for (let i = 1; i <= Math.min(12, Math.floor(STEPS / 4)); i += 1) {
       const x = step * (i + 0.4);
       ctx.beginPath();
@@ -370,6 +478,25 @@ export function createTextEditApp(section, view) {
   // The bar's clock. `repaint()` is the hook `screen.js` fills in with the one thing
   // this module has no business knowing about — flagging the texture.
   startClock(() => app.repaint());
+
+  /** The palette the document's chips are drawn in, so `screen.js` loads their icons in its inks. */
+  app.palette = () => look().palette;
+
+  // The theme button repaints the window at once — the kept layout was drawn in the
+  // other palette — and again once the chips' icons are in, in their new ink.
+  onThemeChange(() => {
+    laid = null;
+    app.repaint();
+    loadIconsFor(section, look().palette)?.then(() => {
+      laid = null;
+      app.repaint();
+    });
+  });
+  // The handwritten face, which a canvas cannot wait for: drawn again once it is in.
+  loadFace('Caveat').then(() => {
+    laid = null;
+    app.repaint();
+  });
   return app;
 }
 
@@ -377,12 +504,12 @@ export function createTextEditApp(section, view) {
 
 /** A popup button: a rounded field, its label, and the chevrons at its right end. */
 function popup(ctx, x, mid, w, h, label, lit = false) {
-  ctx.fillStyle = lit ? '#4b4f59' : CONTROL;
+  ctx.fillStyle = lit ? T.controlLit : T.control;
   round(ctx, x, mid - h * 0.36, w, h * 0.72, h * 0.14);
   ctx.fill();
 
-  ctx.fillStyle = INK;
-  ctx.font = `400 ${h * 0.42}px ${FONT}`;
+  ctx.fillStyle = T.ink;
+  ctx.font = `400 ${h * 0.42 * TYPE}px ${FONT}`;
   ctx.textAlign = 'left';
   ctx.fillText(label, x + h * 0.24, mid);
 
@@ -393,13 +520,13 @@ function popup(ctx, x, mid, w, h, label, lit = false) {
 
 /** One cell of a segmented run. `i` places it, so only the ends are rounded. */
 function button(ctx, x, mid, w, h, label, i, lit = false) {
-  ctx.fillStyle = lit ? ACCENT : CONTROL;
+  ctx.fillStyle = lit ? T.accent : T.control;
   ctx.beginPath();
   ctx.rect(x, mid - h * 0.36, w, h * 0.72);
   ctx.fill();
   if (label) {
-    ctx.fillStyle = lit ? '#ffffff' : INK;
-    ctx.font = `${label === 'B' ? '700' : '400'} ${h * 0.44}px ${FONT}`;
+    ctx.fillStyle = lit ? '#ffffff' : T.ink;
+    ctx.font = `${label === 'B' ? '700' : '400'} ${h * 0.44 * TYPE}px ${FONT}`;
     ctx.save();
     if (label === 'I') {
       ctx.translate(x + w / 2, mid);
@@ -411,7 +538,7 @@ function button(ctx, x, mid, w, h, label, i, lit = false) {
     ctx.restore();
     // U and S carry their own rule, the way the buttons show them.
     if (label === 'U' || label === 'S') {
-      ctx.strokeStyle = INK;
+      ctx.strokeStyle = T.ink;
       ctx.lineWidth = Math.max(1, h * 0.04);
       const y = label === 'U' ? mid + h * 0.2 : mid;
       ctx.beginPath();
@@ -422,14 +549,14 @@ function button(ctx, x, mid, w, h, label, i, lit = false) {
   }
   // The hairline between cells, on every one but the first.
   if (i > 0) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillStyle = T.sep;
     ctx.fillRect(x, mid - h * 0.36, Math.max(1, h * 0.02), h * 0.72);
   }
 }
 
 /** The lines of one alignment mark: flush left, centred, flush right, justified. */
 function glyphAlign(ctx, x, mid, h, kind) {
-  ctx.strokeStyle = kind === 0 ? '#ffffff' : INK;
+  ctx.strokeStyle = kind === 0 ? '#ffffff' : T.ink;
   ctx.lineWidth = Math.max(1, h * 0.16);
   ctx.lineCap = 'round';
   for (let row = 0; row < 4; row += 1) {
@@ -449,7 +576,7 @@ function glyphAlign(ctx, x, mid, h, kind) {
 
 /** The two chevrons of a popup, stacked. */
 function chevrons(ctx, x, mid, s) {
-  ctx.strokeStyle = INK_DIM;
+  ctx.strokeStyle = T.dim;
   ctx.lineWidth = Math.max(1, s * 0.34);
   ctx.lineCap = 'round';
   // Up then down, each with its point away from the middle of the button.
@@ -465,7 +592,7 @@ function chevrons(ctx, x, mid, s) {
 /** The document mark in the title bar: a page with its corner turned. */
 function glyphDoc(ctx, x, mid, h) {
   const w = h * 0.76;
-  ctx.fillStyle = INK_DIM;
+  ctx.fillStyle = T.dim;
   ctx.beginPath();
   ctx.moveTo(x - w / 2, mid - h / 2);
   ctx.lineTo(x + w * 0.16, mid - h / 2);
@@ -478,8 +605,8 @@ function glyphDoc(ctx, x, mid, h) {
 
 /** The struck A that opens the colour panel. */
 function glyphStruckA(ctx, x, mid, h) {
-  ctx.fillStyle = INK;
-  ctx.font = `600 ${h}px ${FONT}`;
+  ctx.fillStyle = T.ink;
+  ctx.font = `600 ${h * TYPE}px ${FONT}`;
   ctx.textAlign = 'center';
   ctx.fillText('A', x, mid);
   ctx.strokeStyle = '#ff6b6b';
@@ -492,7 +619,7 @@ function glyphStruckA(ctx, x, mid, h) {
 
 /** The pen that sets the highlight. */
 function glyphPen(ctx, x, mid, h) {
-  ctx.strokeStyle = INK;
+  ctx.strokeStyle = T.ink;
   ctx.lineWidth = Math.max(1, h * 0.14);
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -523,9 +650,9 @@ function rail(ctx, right, top, height, span, at, full, columnW) {
   const w = columnW * 0.005;
   const x = right - w * 3;
   const h = height * (height / full);
-  ctx.fillStyle = 'rgba(255, 255, 255, .06)';
+  ctx.fillStyle = T.rail;
   ctx.fillRect(x, top, w, height);
-  ctx.fillStyle = ACCENT;
+  ctx.fillStyle = T.accent;
   ctx.globalAlpha = 0.5;
   ctx.fillRect(x, top + (height - h) * (at / span), w, h);
   ctx.globalAlpha = 1;

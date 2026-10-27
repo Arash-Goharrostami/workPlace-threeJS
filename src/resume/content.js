@@ -779,6 +779,8 @@ export const SECTIONS = {
     screenRadius: 0.05,
     // A drawing app's tool bar along the bottom of the glass — see `drawToolbar()`.
     toolbar: 'draw',
+    // Follows the theme, in the other Mac screens' light and dark (`SKETCH_PALETTES`).
+    themed: true,
     eyebrow: 'Writing',
     title: 'Notes on systems',
     blocks: [

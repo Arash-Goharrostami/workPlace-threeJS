@@ -1,10 +1,11 @@
 {
   "name": "workplace-viewer",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "lab": "vite --open /lab.html",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "bash scripts/deploy.sh",
@@ -15,12 +16,9 @@
     "shrink:parts": "node scripts/shrink-parts.mjs",
     "shrink:hornet-base": "node scripts/shrink-hornet-base.mjs",
     "shrink:textures": "node scripts/shrink-textures.mjs",
-    "textures": "bash scripts/extract-desk-textures.sh",
     "apple": "bash scripts/import-apple-models.sh",
     "stockfish": "bash scripts/import-stockfish.sh",
     "split": "bash scripts/split-display-mount.sh",
-    "wall": "python3 scripts/extract-wall-texture.py",
-    "floor": "bash scripts/copy-floor-tiles.sh",
     "magazine": "node scripts/magazine-pages.mjs"
   },
   "dependencies": {

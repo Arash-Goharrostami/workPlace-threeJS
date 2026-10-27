@@ -49,16 +49,28 @@ const MENUS = ['File', 'Edit', 'Format', 'View', 'Window', 'Help'];
  * Solid rather than the frosted strip it used to be: the screen behind it is a
  * near-black page in Notes' own dark mode, and that is what macOS's bar reads as there
  * — a black band with no seam under it, which is also how the reference shot reads.
+ *
+ * `style` lets a window redress the bar — the MacBook's lid (`stackApp.js`) draws it in
+ * the sketch theme: `top` pushes it down from the canvas's edge (in pixels), `fill` and
+ * `ink` are its ground and its type and glyphs, `font` its face and `scale` that face's
+ * size, and `rule` an ink line under it. Left out, the bar is the black one above.
  */
-export function drawMenuBar(c, W, H, app = 'Notes', menus = MENUS, laptop = false) {
+export function drawMenuBar(c, W, H, app = 'Notes', menus = MENUS, laptop = false, style = {}) {
+  const { top = 0, fill = '#000000', ink = '#ffffff', font = FONT, scale = 1, rule = null } = style;
   const barH = menuBarHeight(W, H);
-  const text = Math.round(barH * 0.5);
+  const text = Math.round(barH * 0.5 * scale);
 
   c.save();
-  c.fillStyle = '#000000';
-  c.fillRect(0, 0, W, barH);
+  c.fillStyle = fill;
+  c.fillRect(0, 0, W, top + barH);
+  if (rule) {
+    c.fillStyle = rule;
+    c.fillRect(0, top + barH - Math.max(1, barH * 0.06), W, Math.max(1, barH * 0.06));
+  }
+  c.translate(0, top);
 
-  c.fillStyle = '#ffffff';
+  c.fillStyle = ink;
+  c.strokeStyle = ink;
   c.textBaseline = 'middle';
   c.textAlign = 'left';
   const mid = barH / 2;
@@ -66,17 +78,17 @@ export function drawMenuBar(c, W, H, app = 'Notes', menus = MENUS, laptop = fals
   const PAD = Math.round(W * 0.011);
   let x = PAD;
 
-  drawAppleMark(c, x, mid, barH * 0.54);
+  drawAppleMark(c, x, mid, barH * 0.54, ink);
   x += barH * 0.62;
 
   // The frontmost app is set in semibold, its menus in regular — the one weight
   // difference macOS puts in the bar. Whichever window is under this bar names it: the
   // XDR runs Notes, the portrait display TextEdit.
-  c.font = `600 ${text}px ${FONT}`;
+  c.font = `600 ${text}px ${font}`;
   c.fillText(app, x, mid);
   x += c.measureText(app).width + text * 1.15;
 
-  c.font = `400 ${text}px ${FONT}`;
+  c.font = `400 ${text}px ${font}`;
   for (const item of menus) {
     c.fillText(item, x, mid);
     x += c.measureText(item).width + text * 1.15;
@@ -87,39 +99,41 @@ export function drawMenuBar(c, W, H, app = 'Notes', menus = MENUS, laptop = fals
   let right = W - PAD;
 
   c.textAlign = 'right';
-  c.font = `400 ${text}px ${FONT}`;
+  c.font = `400 ${text}px ${font}`;
   c.fillText(clockText(), right, mid);
   right -= c.measureText(clockText()).width + text * 1.5;
 
-  drawControlCentre(c, right, mid, barH * 0.4);
+  drawControlCentre(c, right, mid, barH * 0.4, ink);
   right -= barH * 0.4 + text * 1.3;
 
   if (laptop) {
-    drawBattery(c, right, mid, barH * 0.4);
+    drawBattery(c, right, mid, barH * 0.4, ink);
     right -= barH * 0.9 + text * 1.1;
-    drawWifi(c, right, mid, barH * 0.4);
+    drawWifi(c, right, mid, barH * 0.4, ink);
   }
   c.restore();
 }
 
 /** The battery, most of the way full, its right end at `right`. */
-function drawBattery(c, right, y, h) {
+function drawBattery(c, right, y, h, ink = '#ffffff') {
   const w = h * 1.9;
   const x = right - w;
   c.save();
-  c.strokeStyle = 'rgba(255, 255, 255, .6)';
+  c.strokeStyle = ink;
+  c.globalAlpha = 0.6;
   c.lineWidth = Math.max(1, h * 0.12);
   c.beginPath();
   c.roundRect(x, y - h / 2, w, h, h * 0.22);
   c.stroke();
   // The nub on the positive end.
-  c.fillStyle = 'rgba(255, 255, 255, .6)';
+  c.fillStyle = ink;
   c.beginPath();
   c.roundRect(x + w + h * 0.1, y - h * 0.18, h * 0.14, h * 0.36, h * 0.06);
   c.fill();
   // The charge.
   const inset = h * 0.18;
-  c.fillStyle = '#ffffff';
+  c.globalAlpha = 1;
+  c.fillStyle = ink;
   c.beginPath();
   c.roundRect(x + inset, y - h / 2 + inset, (w - inset * 2) * 0.82, h - inset * 2, h * 0.1);
   c.fill();
@@ -127,11 +141,11 @@ function drawBattery(c, right, y, h) {
 }
 
 /** Wi-Fi: three arcs over a dot, the widest at the top, its right edge at `right`. */
-function drawWifi(c, right, y, h) {
+function drawWifi(c, right, y, h, ink = '#ffffff') {
   const cx = right - h * 0.55;
   const cy = y + h * 0.42;
   c.save();
-  c.strokeStyle = '#ffffff';
+  c.strokeStyle = ink;
   c.lineWidth = Math.max(1, h * 0.16);
   c.lineCap = 'round';
   for (const r of [h * 0.3, h * 0.58, h * 0.86]) {
@@ -139,7 +153,7 @@ function drawWifi(c, right, y, h) {
     c.arc(cx, cy, r, Math.PI * 1.25, Math.PI * 1.75);
     c.stroke();
   }
-  c.fillStyle = '#ffffff';
+  c.fillStyle = ink;
   c.beginPath();
   c.arc(cx, cy, h * 0.1, 0, Math.PI * 2);
   c.fill();
@@ -156,12 +170,12 @@ function clockText() {
 }
 
 /** The Apple mark, drawn as a path — the glyph is not in any font we can count on. */
-function drawAppleMark(c, x, y, h) {
+function drawAppleMark(c, x, y, h, ink = '#ffffff') {
   const s = h / 100;
   c.save();
   c.translate(x, y - h / 2);
   c.scale(s, s);
-  c.fillStyle = '#ffffff';
+  c.fillStyle = ink;
 
   // The body: two lobes meeting at a dimple under the leaf.
   c.beginPath();
@@ -186,9 +200,9 @@ function drawAppleMark(c, x, y, h) {
 }
 
 /** Control Centre: the two stacked sliders of its own icon. */
-function drawControlCentre(c, right, y, h) {
+function drawControlCentre(c, right, y, h, ink = '#ffffff') {
   c.save();
-  c.strokeStyle = '#ffffff';
+  c.strokeStyle = ink;
   c.lineWidth = h * 0.18;
   c.lineCap = 'round';
   const w = h * 0.92;
@@ -197,7 +211,7 @@ function drawControlCentre(c, right, y, h) {
     c.moveTo(right - w, y + row);
     c.lineTo(right, y + row);
     c.stroke();
-    c.fillStyle = '#ffffff';
+    c.fillStyle = ink;
     c.beginPath();
     c.arc(right - w + w * knob, y + row, h * 0.2, 0, Math.PI * 2);
     c.fill();

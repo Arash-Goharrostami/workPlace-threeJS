@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject } from './sketch.js';
 
 /**
  * The BenQ ScreenBar Halo's puck remote, sitting on the desk to the right of the mat.
@@ -41,6 +42,15 @@ const FINISH = {
   default: { roughness: 0.65, metalness: 0.05 },
 };
 
+/**
+ * The remote in the sketch theme: the greys its map carries (`#111`, `#272828`, `#3c3c3c`,
+ * `#6d6c6c`), each lifted a step so the ink of its edges still shows on the darkest.
+ */
+const REMOTE_STYLE = {
+  fill: 0x2b2c31,
+  palette: [[0x111111, 0x2b2c31], [0x272828, 0x34353a], [0x3c3c3c, 0x46484d], [0x6d6c6c, 0x8a8c91]],
+};
+
 /** Loads the remote and sets it where it was left, on the desk beside the mat. */
 export async function addScreenbarRemote(parent) {
   const gltf = await loadGLB(MODEL_URL);
@@ -52,6 +62,11 @@ export async function addScreenbarRemote(parent) {
     node.castShadow = true;
     node.receiveShadow = true;
     node.material = refinish(node.material, FINISH[node.name] ?? FINISH.default);
+  });
+  // Drawn in the sketch theme: its map snapped, pixel by pixel, to a few flat greys, so
+  // the dial ring, the top plate and their markings stay while the body goes flat.
+  sketchObject(remote, REMOTE_STYLE, {
+    byMap: { Remote: { texel: true, palette: REMOTE_STYLE.palette } },
   });
 
   remote.rotation.set(...TRANSFORM.rotation.map(THREE.MathUtils.degToRad), 'YXZ');

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { loadFace } from './resume/screen.js';
+import { loadFace } from './fonts.js';
 import { TIER } from './quality.js';
 import { maxAnisotropy } from './textures.js';
 

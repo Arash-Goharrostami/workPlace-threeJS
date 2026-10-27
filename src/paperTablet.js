@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { drawPortfolioPage } from './resume/portfolioPage.js';
 import { TEXT_SCALE } from './quality.js';
 import { maxAnisotropy } from './textures.js';
@@ -16,11 +17,11 @@ import { maxAnisotropy } from './textures.js';
  * sidebar are built from, condensed to a page. That makes the material name
  * load-bearing: the shrink pass runs `dedup --materials false` for exactly this reason.
  *
- *     npm run shrink paperTablet 512 85
+ *     npm run shrink -- paperTablet --no-textures
  *
- * took it from 2.44 MB to 176 KB. The slab's maps went 1024² → 512² — it is a 20 cm
- * prop — and the page's own base colour is still in the file, unused, because the
- * resampler has no way to know it is replaced; at 26 KB it is not worth a strip pass.
+ * took it from 2.44 MB to 5 KB (176 KB before the sketch theme). Painted flat, the slab
+ * reads none of its maps, and the page's photograph was always replaced; its UVs stay,
+ * because the drawn sheet is laid on through them.
  *
  * The source stands the board *upright* — its node chain nets out to a quarter-turn
  * about x, so the slab arrives thin along z and tall along y, like a clipboard hung on a
@@ -57,9 +58,6 @@ const TRANSFORM = {
   rotation: [-90, -11, 0],
 };
 
-/** The paper's finish: matte, no shine — it is e-ink, not glass. */
-const PAGE_FINISH = { roughness: 0.85, metalness: 0 };
-
 /** Loads the tablet, dresses its page and lays it where it was left on the desk. */
 export async function addPaperTablet(parent) {
   const gltf = await loadGLB(MODEL_URL);
@@ -74,8 +72,12 @@ export async function addPaperTablet(parent) {
     if (node.material?.name === PAGE_MATERIAL) page = node;
   });
 
+  // The slab in the sketch theme, flat and inked; the page is painted over below with
+  // the sheet, which stays inked with it.
+  sketchObject(tablet, STYLE.paperTablet);
+
   if (page) {
-    page.material = pageMaterial(page.material);
+    page.material = pageMaterial();
     // By intent rather than by the converter's spelling: `resume/sheetPrompt.js` is what
     // looks for the page, to make a click on it ask for the PDF.
     page.userData.sheet = true;
@@ -104,11 +106,11 @@ export async function addPaperTablet(parent) {
 }
 
 /**
- * The page material: the source's, with the photograph of a sample paper replaced by the
- * drawn CV. The roughness map goes with it — a flat matte is all paper needs — and the
- * result is marked `keepColor` so `darkenScene()` leaves the sheet white.
+ * The page material: the drawn CV, lit by nothing but itself so it reads as paper at
+ * its own colours, like the sketch theme's flat paint, and marked `keepColor` so
+ * `darkenScene()` leaves the sheet white.
  */
-function pageMaterial(source) {
+function pageMaterial() {
   const canvas = drawPortfolioPage(TEXT_SCALE);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -117,15 +119,9 @@ function pageMaterial(source) {
   texture.flipY = true;
   texture.anisotropy = maxAnisotropy();
 
-  const material = source.clone();
-  material.map = texture;
-  material.roughnessMap = null;
-  material.metalnessMap = null;
-  material.roughness = PAGE_FINISH.roughness;
-  material.metalness = PAGE_FINISH.metalness;
-  material.color.set(0xffffff);
+  const material = new THREE.MeshBasicMaterial({ name: PAGE_MATERIAL, map: texture, toneMapped: false });
   material.userData.keepColor = true;
-  material.needsUpdate = true;
+  material.userData.sketch = true;
   return material;
 }
 

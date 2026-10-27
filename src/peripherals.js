@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The Magic Keyboard and Magic Trackpad from the WorkDesk3D project, laid on the
@@ -14,7 +15,12 @@ import { loadGLB } from './gltfLoader.js';
  * keycaps were a single 4096x4096 JPEG, 543 KB of the 642, on something seen from a metre
  * away. The mesh was already small and is untouched. The trackpad has no textures at all,
  * so `npm run shrink -- magicTrackpad 512 85` only recompressed its geometry, 191 KB
- * to 95 KB.
+ * to 95 KB. For the sketch theme its board and contacts went, which nothing sees, and
+ * its USB-C port (`steel_2`) — a 5 mm slot on the back edge the room never faces, but
+ * 40 k of its vertices:
+ *
+ *     npm run shrink:parts -- magicTrackpad --drop green,bronze,steel_2 \
+ *       --keep White,steel_001,black 512 85                      → 25 KB
  */
 export const KEYBOARD_URL = 'models/magicKeyboard.glb';
 export const TRACKPAD_URL = 'models/magicTrackpad.glb';
@@ -48,6 +54,15 @@ const TRACKPAD_REPAINT = {
   steel_001: { color: 0x202024, roughness: 0.85, metalness: 0.05 },
 };
 
+/** The keyboard in the sketch theme: its own colours, the caps a charcoal the ink shows on. */
+const KEYBOARD_STYLE = { own: true, fills: { keys: 0x2f3035 } };
+
+/** The keycaps' legends, printed off the keycap map. */
+const LEGEND = 0xc9cacd;
+
+/** The trackpad's insides — its board and contacts — which nothing sees through the glass. */
+const TRACKPAD_INSIDE = ['green', 'bronze'];
+
 /** Loads both devices and rests them on the mat, keyboard left, trackpad right. */
 export async function addPeripherals(parent, mat) {
   if (!mat) return null;
@@ -60,6 +75,14 @@ export async function addPeripherals(parent, mat) {
   const keyboard = prepare(keyboardGltf.scene, 'Magic_Keyboard');
   const trackpad = prepare(trackpadGltf.scene, 'Magic_Trackpad');
   repaint(trackpad, TRACKPAD_REPAINT);
+
+  // Drawn in the sketch theme. The keyboard's caps in a charcoal with their legends
+  // printed light off the keycap map, read pixel by pixel; the trackpad in its space
+  // black, flat, its board and contacts inside left out.
+  sketchObject(keyboard, KEYBOARD_STYLE, {
+    byMap: { keys: { texel: true, threshold: 0.12, light: LEGEND } },
+  });
+  sketchObject(trackpad, STYLE.own, { hide: TRACKPAD_INSIDE });
 
   keyboard.rotation.y = KEYBOARD_TILT;
   trackpad.rotation.y = TRACKPAD_TILT;

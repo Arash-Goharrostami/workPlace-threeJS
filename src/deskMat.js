@@ -1,13 +1,11 @@
 import * as THREE from 'three';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * The felt desk mat the keyboard sits on, ported from WorkDesk3D's
  * js/objects/desk-mat.js — 90 x 30 cm and 3 mm thick, in charcoal.
  *
- * Geometrically it is a rounded slab; all the work is in the material. Felt has to
- * look like matted fibre or it reads as a grey rectangle, so the surface is drawn to
- * a canvas — broad soft clouds first, then thousands of very short strokes at random
- * angles — and that one drawing does three jobs: colour, roughness and a little bump.
+ * A rounded slab, painted flat and inked in the sketch theme (`buildFeltMat()`).
  *
  * The source is authored in metres. This scene runs in centimetres, so the build is
  * left exactly as written and the finished group is scaled by SCALE; rewriting the
@@ -22,13 +20,6 @@ const CORNER_R = 0.012;
 
 /** Metres (the port's units) to this scene's centimetres. */
 const SCALE = 100;
-
-/**
- * How many times the fibre drawing tiles across the mat. One tile covers a 40 cm
- * square, big enough that the cloudiness never visibly repeats.
- */
-const TILE = 0.40;
-const CANVAS_PX = 1024;
 
 /** Gap left between the mat's front edge and the tray's, in scene units. */
 const FRONT_GAP = 4;
@@ -151,125 +142,19 @@ function findKeyboardTray(desk) {
 }
 
 /**
- * The three felt drawings, made once. Each is 46,000 strokes, so a second mat draws
- * its own textures from these same canvases rather than painting them again — only
- * the tiling differs between mats.
- */
-let canvases = null;
-
-/**
- * Builds a felt mat of the given size, at the authored (metre) scale. `tint`
- * multiplies the felt's own colour, so a second mat can read darker than the first
- * without redrawing its textures.
+ * Builds a felt mat of the given size, at the authored (metre) scale, drawn in the
+ * sketch theme: flat charcoal felt, inked at its edge (`STYLE.desk`). `tint` multiplies
+ * the felt's colour, so a second mat — the mouse's — can read darker than the first.
+ *
+ * It used to be drawn as felt — clouds and 46,000 fibre strokes on three canvases, for
+ * colour, roughness and bump — which flat paint has no use for.
  */
 export function buildFeltMat(width, depth, tint = 0xffffff) {
   const root = new THREE.Group();
   root.name = 'Felt_mat';
 
-  // The felt, drawn once at two scales. The fibres alone are not enough: past a
-  // hand's reach they average out and the mat goes back to flat grey. What reads as
-  // felt across a room is the cloudiness — the centimetre-scale variation in how
-  // densely the fibres are pressed — so that goes down first, and the fibres over it.
-  //
-  // `ink` picks a fibre's colour from a random 0..1 and `haze` a cloud's, so the same
-  // pattern can be drawn in charcoal for colour and in greyscale for roughness and
-  // bump. The three then line up exactly: a fibre that catches the light is the same
-  // fibre that stands proud.
-  function drawFelt(ink, haze, background) {
-    const canvas = document.createElement('canvas');
-    canvas.width = CANVAS_PX;
-    canvas.height = CANVAS_PX;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = background;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Drawn wrapped — every blob painted in all four neighbouring positions too —
-    // so the tile joins itself seamlessly.
-    for (let i = 0; i < 90; i += 1) {
-      const x = Math.random() * canvas.width;
-      const y = Math.random() * canvas.height;
-      const r = canvas.width * (0.04 + Math.random() * 0.09);
-      const tone = haze(Math.random());
-      [-1, 0, 1].forEach((ox) => {
-        [-1, 0, 1].forEach((oy) => {
-          const cx = x + ox * canvas.width;
-          const cy = y + oy * canvas.height;
-          const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-          gradient.addColorStop(0, tone);
-          gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-        });
-      });
-    }
-
-    // Short, straight, every-which-way: pressed fibre, not a weave. Drawn well past
-    // the edges so the tiling has no seam to give itself away.
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 46000; i += 1) {
-      const x = -8 + Math.random() * (canvas.width + 16);
-      const y = -8 + Math.random() * (canvas.height + 16);
-      const angle = Math.random() * Math.PI * 2;
-      const len = 2 + Math.random() * 6;
-      ctx.strokeStyle = ink(Math.random());
-      ctx.lineWidth = 0.6 + Math.random() * 0.9;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
-      ctx.stroke();
-    }
-    return canvas;
-  }
-
-  function texture(canvas, srgb) {
-    const tex = new THREE.CanvasTexture(canvas);
-    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = 8;
-    tex.repeat.set(width / TILE, depth / TILE);
-    return tex;
-  }
-
-  canvases ??= {
-    // Charcoal, the fibres running a little lighter and darker than their ground.
-    colour: drawFelt(
-      (r) => (r < 0.5
-        ? `rgba(86, 88, 93, ${0.25 + r * 0.5})`
-        : `rgba(24, 25, 28, ${0.2 + (r - 0.5) * 0.6})`),
-      (r) => (r < 0.5 ? 'rgba(94, 96, 101, 0.16)' : 'rgba(20, 21, 24, 0.16)'),
-      '#3a3c40',
-    ),
-    // The same fibres as roughness, so the sheen breaks up instead of sitting flat.
-    roughness: drawFelt(
-      (r) => (r < 0.5 ? 'rgba(190, 190, 190, 0.4)' : 'rgba(255, 255, 255, 0.35)'),
-      (r) => (r < 0.5 ? 'rgba(255, 255, 255, 0.2)' : 'rgba(170, 170, 170, 0.2)'),
-      '#e8e8e8',
-    ),
-    // And as height, for the fuzz.
-    bump: drawFelt(
-      (r) => (r < 0.5 ? 'rgba(255, 255, 255, 0.5)' : 'rgba(0, 0, 0, 0.4)'),
-      (r) => (r < 0.5 ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.14)'),
-      '#808080',
-    ),
-  };
-
-  const colour = texture(canvases.colour, true);
-  const roughness = texture(canvases.roughness, false);
-  const bump = texture(canvases.bump, false);
-
-  const feltMaterial = new THREE.MeshStandardMaterial({
-    name: 'mat_felt',
-    color: tint,
-    map: colour,
-    roughnessMap: roughness,
-    bumpMap: bump,
-    bumpScale: 0.35,
-    roughness: 0.95,
-    metalness: 0,
-  });
-  // An authored charcoal — darkenScene() must not tint it further.
-  feltMaterial.userData.keepColor = true;
+  const felt = new THREE.Color(STYLE.desk.fills.mat_felt).multiply(new THREE.Color(tint));
+  const feltMaterial = new THREE.MeshBasicMaterial({ name: 'mat_felt' });
 
   function roundedRectPath(path, w, d, r) {
     const hw = w / 2;
@@ -307,22 +192,12 @@ export function buildFeltMat(width, depth, tint = 0xffffff) {
   geometry.rotateX(-Math.PI / 2);
   geometry.translate(0, BEV, 0);
 
-  // ExtrudeGeometry's UVs run in metres, so the fibres would come out at the wrong
-  // scale and tile unevenly. Replace them with a plain 0..1 across the mat, which the
-  // texture's own `repeat` then divides up.
-  const position = geometry.attributes.position;
-  const uv = new Float32Array(position.count * 2);
-  for (let i = 0; i < position.count; i += 1) {
-    uv[i * 2] = (position.getX(i) + width / 2) / width;
-    uv[i * 2 + 1] = (position.getZ(i) + depth / 2) / depth;
-  }
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-
   const mesh = new THREE.Mesh(geometry, feltMaterial);
   mesh.name = 'felt mat';
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   root.add(mesh);
 
+  sketchObject(root, { fill: felt.getHex(), fills: {} });
   return root;
 }

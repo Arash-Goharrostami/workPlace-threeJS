@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { buildFeltMat } from './deskMat.js';
 
 /**
@@ -183,6 +184,11 @@ async function loadMouse() {
     (MM_HEIGHT / size.y) * SCALE,
     (MM_LENGTH / size.z) * SCALE
   );
+
+  // Drawn in the sketch theme: the black shell and the darker base, flat and inked
+  // only at their creases — a mouse is one smooth curve, and traced as it bends it
+  // would carry a second outline inside the first.
+  sketchObject(root, STYLE.own, { creasesOnly: true });
 
   return root;
 }

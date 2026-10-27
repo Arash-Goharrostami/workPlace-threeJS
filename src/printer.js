@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
+import { sketchObject, STYLE } from './sketch.js';
 import { setupPrinterJob } from './printerJob.js';
 import { setupPrinterSound } from './printerSound.js';
+import { soundMuted } from './sound.js';
 
 /**
  * The open-frame 3D printer standing on the desk's free right-hand arm — a gantry, a
@@ -13,9 +15,11 @@ import { setupPrinterSound } from './printerSound.js';
  * properly: a separate shell, spool stack and spools, and 2048² maps instead of the
  * baked-down set.
  *
- *     npm run shrink -- printer3d 1024 85 --only _D_Printer,Filament_Spools
+ *     npm run shrink -- printer3d 256 85 --only _D_Printer,Filament_Spools
  *
- * took it from 6.32 MB to 404 KB. The `--only` list is the machine and the roll on its
+ * takes it from 6.32 MB to 71 KB (404 KB at 1024² before the sketch theme). The atlas is
+ * only read at load now, for the flat tones `loadPrinter()` paints with, and 256² holds
+ * every part's colour; at 128² the spools' cardboard ran into the white. The `--only` list is the machine and the roll on its
  * crossbar, and it leaves two things behind. One is the rest of the source's scene — a
  * device shell and three printed firearm parts posed beside the machine, which belong to
  * whoever staged the render and not to this desk; dropping them takes the second material
@@ -38,12 +42,10 @@ import { setupPrinterSound } from './printerSound.js';
  * its own footprint — so it only needs seating. It is 70 cm wide, 50 cm deep and 70 cm
  * tall, a little broader than the box it replaced.
  *
- * The finish is authored here. The file carries one material, `_D_Printer`, shared by the
- * body and the roll on the crossbar, and it is mapped — which is exactly what the
- * room-wide `darkenScene()` takes for the desk's laminate and tints down to 15%, so the
- * printer stood on the desk nearly black. The material is cloned once and marked
- * `keepColor`, so it escapes that pass and shows its own bake; the tint below lifts the
- * bake a little further, since the source is authored dark for a studio render.
+ * It is drawn in the sketch theme (`loadPrinter()`): the file carries one material,
+ * `_D_Printer`, shared by the body and the roll on the crossbar, its colours in one atlas
+ * — so each part is painted the flat tone its patch of the atlas is nearest to, and the
+ * bed, which the atlas has as light as the frame, is told apart by where it is.
  */
 
 export const MODEL_URL = 'models/printer3d.glb';
@@ -68,17 +70,10 @@ const TURN = -4.2;
  */
 const NUDGE = new THREE.Vector3(-0.8, 0, 0);
 
-/**
- * Multiplier on the material's colour, over its own bake — 1 shows the map as authored;
- * this lifts it a step without changing its hue or shading.
- */
-const BRIGHTEN = 0.95;
-
-/**
- * At the source's metalness the shell would mirror the bright room the way the desk did
- * before `darkenScene()` capped it; this keeps it reading as painted sheet metal.
- */
-const MAX_METALNESS = 0.2;
+/** The one material the machine and its spool share, painted off its atlas. */
+const MATERIAL = '_D_Printer';
+/** The machine's own mesh, as against the spool on its crossbar. */
+const BODY_MESH = '_D_Printer_3D_Printer_0';
 
 /** Gap left between the laptop stand and the printer's near side. */
 const SIDE_CLEARANCE = 6;
@@ -98,19 +93,8 @@ const SPOOLS_ALLOWANCE = 24;
 export async function addPrinter(parent, deskBox, stand) {
   if (!deskBox) return null;
 
-  const gltf = await loadGLB(MODEL_URL);
-
-  const printer = gltf.scene;
-  printer.name = '3D_printer';
-  printer.scale.setScalar(SCALE);
+  const printer = await loadPrinter();
   printer.rotation.y = THREE.MathUtils.degToRad(TURN);
-  const finished = new Map();
-  printer.traverse((node) => {
-    if (!node.isMesh) return;
-    node.castShadow = true;
-    node.receiveShadow = true;
-    node.material = refinish(node.material, finished);
-  });
 
   // Parented before measuring: the model root carries an offset, so a box taken
   // while the printer is still detached would be in the wrong frame.
@@ -123,6 +107,8 @@ export async function addPrinter(parent, deskBox, stand) {
   printer.updateMatrixWorld(true);
 
   const sound = setupPrinterSound(printer);
+  // A room muted on an earlier visit starts muted (`sound.js`).
+  sound.setMuted(soundMuted());
   printer.userData.update = setupPrinterJob(printer, sound).update;
   printer.userData.startSound = sound.start;
   printer.userData.setSoundMuted = sound.setMuted;
@@ -132,23 +118,83 @@ export async function addPrinter(parent, deskBox, stand) {
 }
 
 /**
- * Clones the shared material once with the finish above: its own map, brightened by
- * `BRIGHTEN`, and marked so `darkenScene()` leaves it alone — the finish is authored,
- * not inherited.
+ * Loads the printer in the sketch theme, at its scale: flat paint read off its own atlas
+ * (`STYLE.printer`), inked. Colours go on per vertex so the body stays indexed, which is
+ * how `printerJob.js` finds and moves the carriage.
  */
-function refinish(material, finished) {
-  const known = finished.get(material);
-  if (known) return known;
+export async function loadPrinter() {
+  const printer = (await loadGLB(MODEL_URL)).scene;
+  printer.name = '3D_printer';
+  printer.scale.setScalar(SCALE);
+  printer.traverse((node) => {
+    if (node.isMesh) node.castShadow = true;
+  });
+  sketchObject(printer, STYLE.printer, {
+    byMap: { [MATERIAL]: { palette: STYLE.printer.palette, perVertex: true } },
+    // Its touch screen glows from the same material as the frame: not a display to
+    // leave alone, as `sketchObject()` would take the biggest glowing mesh for.
+    keepScreen: false,
+  });
+  paintBed(printer);
+  return printer;
+}
 
-  const copy = material.clone();
-  copy.color.multiplyScalar(BRIGHTEN);
-  if (typeof copy.metalness === 'number') {
-    copy.metalness = Math.min(copy.metalness, MAX_METALNESS);
+/**
+ * The print bed's two pieces — the sheet and the plate under it — in the printer's own
+ * frame, before its scale: anything wholly inside this box is the bed.
+ */
+const BED = new THREE.Box3(new THREE.Vector3(-15.5, 7, -16.5), new THREE.Vector3(15.5, 9.2, 16.5));
+
+/**
+ * Paints the bed charcoal. The atlas gives it the same light grey as the frame — its
+ * darkness was the studio render's lighting — so it is told apart by where it is: each
+ * connected piece of the body that lies wholly inside `BED`.
+ */
+function paintBed(printer) {
+  const body = printer.getObjectByName(BODY_MESH);
+  const colour = body?.geometry.getAttribute('color');
+  if (!colour) return;
+  const position = body.geometry.getAttribute('position');
+  const index = body.geometry.getIndex();
+  const count = position.count;
+
+  // Pieces: vertices joined by the triangles, and by sharing a place (UV seams split them).
+  const parent = new Int32Array(count).map((_, i) => i);
+  const find = (i) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const join = (a, b) => {
+    parent[find(a)] = find(b);
+  };
+  const at = new Map();
+  for (let i = 0; i < count; i++) {
+    const key = `${Math.round(position.getX(i) * 500)},${Math.round(position.getY(i) * 500)},${Math.round(position.getZ(i) * 500)}`;
+    if (at.has(key)) join(i, at.get(key));
+    else at.set(key, i);
   }
-  copy.userData.keepColor = true;
-  copy.needsUpdate = true;
-  finished.set(material, copy);
-  return copy;
+  for (let t = 0; t < index.count; t += 3) {
+    join(index.getX(t), index.getX(t + 1));
+    join(index.getX(t), index.getX(t + 2));
+  }
+
+  printer.updateMatrixWorld(true);
+  const toPrinter = new THREE.Matrix4().copy(printer.matrixWorld).invert().multiply(body.matrixWorld);
+  const inside = new Map();
+  const v = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    const root = find(i);
+    v.fromBufferAttribute(position, i).applyMatrix4(toPrinter);
+    inside.set(root, (inside.get(root) ?? true) && BED.containsPoint(v));
+  }
+  const bed = new THREE.Color(STYLE.printer.bed);
+  for (let i = 0; i < count; i++) {
+    if (inside.get(find(i))) colour.setXYZ(i, bed.r, bed.g, bed.b);
+  }
+  colour.needsUpdate = true;
 }
 
 /**

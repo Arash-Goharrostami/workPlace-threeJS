@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { buildCable } from './cable.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Mains leads: a moulded plug at one end of a run, an appliance connector at the other
@@ -140,6 +141,8 @@ function place(parent, model, name, { position, forward, rotation, scale }, colo
     node.castShadow = true;
     node.receiveShadow = true;
   });
+  // Drawn in the sketch theme, flat in that finish and inked, as its cord is.
+  sketchObject(group, STYLE.own);
 
   // Parented before measuring: the part carries the pack's own offset, so a box taken
   // while it is still detached would be in the wrong frame.

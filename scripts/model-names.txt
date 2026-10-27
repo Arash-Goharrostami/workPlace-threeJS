@@ -43,6 +43,7 @@ Random_Books	books
 SOCKET__DE_PISO	floorSocket
 Standard_Mirror_Rubiks_Cube_Silver	rubiksCube
 USB-C_Charging_Cable_Type-C__Type-C	usbCable
+Wall_lamp	wallLamp
 low_poly_sticky_notes	stickyNotes
 Workplace	workplace
 

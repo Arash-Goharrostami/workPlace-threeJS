@@ -56,19 +56,8 @@ for model in "${models[@]}"; do
   echo "Done: public/models/$name.${file##*.} ($(du -h "$src" | cut -f1))"
 done
 
-# The iPhone is built in code rather than loaded, but its screen is drawn from images —
-# the wallpaper and the app icons — so those travel with it.
-iphone="$root/public/textures/iphone"
-mkdir -p "$iphone"
-# The wallpaper arrives as a 430 KB JPEG and is served as a 19 KB WebP; the icons are
-# quantised to a palette by the shrink pass, which is what keeps them at a few KB each.
-python3 -c "
-from PIL import Image
-Image.open('$assets/PhoneWallpaper.jpg').convert('RGB').save('$iphone/PhoneWallpaper.webp', 'WEBP', quality=70, method=6)
-"
-cp "$assets"/icons/*.png "$iphone/"
-node "$root/scripts/shrink-textures.mjs" "$iphone" 1024 60 --quantize
-echo "      public/textures/iphone/ ($(ls "$iphone" | wc -l | tr -d ' ') files)"
+# The iPhone's screen — wallpaper and app icons — is drawn in code (`src/phoneScreen.js`),
+# so nothing of it is copied any more.
 
 # Both GLBs are Draco-compressed, so the decoder has to be served alongside them — the
 # WASM build only. `DRACOLoader` takes the JS fallback only where WebAssembly is missing,

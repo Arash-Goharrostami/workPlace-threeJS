@@ -67,11 +67,8 @@ inside them. The GLBs are generated with Blender:
 npm run convert          # every tmp/*.usdz
 npm run convert -- Desk  # just one (Paper_Tablet for the e-ink tablet)
 npm run shrink macPro 512 85 0.22   # resample + compress one model
-npm run textures         # the desk's PBR maps, from the Computer Workspace Pack
 npm run apple            # the MacBook Pro 16, Pro Display XDR, guitar, rug, iPad/Pencil/Watch + Draco decoder
 npm run split            # separates the Pro Display XDR's mount — re-run after `npm run apple`
-npm run wall             # the walls' concrete map, from Gallery_bare_concrete_wall.usdz
-npm run floor            # the floor's ceramic tiles, from the WorkDesk3D project
 ```
 
 That unpacks `tmp/<Source>.usdz` into `tmp/extracted/<Source>/` (so a model's texture
@@ -106,10 +103,8 @@ Display XDR's mount a node of its own for the portrait display to pivot its turn
 and repairs the stand's normals. Both are explained in that script's own header. Everything about why it is done in Blender rather than at load
 time is in that script's own header.
 
-The desk's own materials come from a third model — the Computer Workspace Pack in
-the WorkDesk3D project. `npm run textures` copies its `Dark_Wood_Final` (tabletop)
-and `Metal_PBR_Final` (frame) image sets into `public/textures/desk/`; pass a path
-to the script to point it at a different pack.
+The desk is drawn in the sketch theme — flat paint, a drawn grain on the top, ink —
+so it reads no maps (`src/deskMaterials.js`).
 
 `workplace.glb` is the room. Its two original desks (`Table01_Desk01` and
 `Table01_Table01`, an L along the back and right walls) are removed at load time

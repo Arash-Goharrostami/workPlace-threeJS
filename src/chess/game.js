@@ -131,17 +131,13 @@ export function setupChess({ group }) {
 
   const materials = {};
   for (const role of ROLES) {
-    const fill = new THREE.MeshPhysicalMaterial({
+    // Flat see-through colour, in the sketch theme, rather than glass: a transmissive
+    // material also cost the GPU a second render of the scene behind it.
+    const fill = new THREE.MeshBasicMaterial({
       color: TILE_COLORS[role],
       transparent: true,
       opacity: TILE_OPACITY,
-      roughness: 0.12,
-      metalness: 0,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
-      transmission: 0.35,
-      ior: 1.4,
-      thickness: pitch * 0.05,
+      toneMapped: false,
       depthWrite: false,
     });
     const rim = new THREE.MeshBasicMaterial({

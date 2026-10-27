@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Composes the custom cover textures for public/models/books.glb.
 
+No longer used by the room: in the sketch theme the covers are drawn at load by
+src/bookCovers.js and books.glb carries no textures. Kept for reference.
+
     python3 scripts/book-covers.py
 
 The Random_Books source maps each book's cover mesh onto one 1024x512 image laid out

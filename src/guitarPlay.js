@@ -14,7 +14,7 @@ import * as THREE from 'three';
  * in whichever direction and at whatever speed the hand moves. A tap on a string plucks
  * that one; a tap elsewhere on the guitar strums the chord; a tap off it leaves.
  *
- * Left alone, each string rings at its own open note. The chord bar — the glass buttons
+ * Left alone, each string rings at its own open note. The chord bar — the drawn buttons
  * along the bottom, or the keys 1–7 — holds a chord on the neck instead, and pressing
  * it again lets go. Space strums, Escape leaves.
  */
@@ -255,7 +255,7 @@ export function setupGuitarPlay({ camera, canvas, guitar, sound, onRequest, onEx
       element.append(button);
       return button;
     });
-    element.classList.add('glass');
+    element.classList.add('sketch');
     element.setAttribute('role', 'group');
     element.setAttribute('aria-label', 'Chord');
     element.hidden = true;
