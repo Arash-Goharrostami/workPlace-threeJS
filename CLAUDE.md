@@ -8,6 +8,13 @@ screenshots or otherwise try the scene — implement the change and stop. Arash 
 scene and checks it himself; this is the one project where finishing means handing the
 work over, not proving it works.
 
+## Paralives theme in progress
+
+The site is being restyled in a Paralives-like look, replacing the sketch theme, on
+branch `paralivesTheme`. **Read `docs/paralivesTheme.md` first**: it holds the phases,
+what is done, the decisions and where to start. At the end of each step, tick it there,
+add a log line and move its "Start here" pointer.
+
 ## Model files are camelCase
 
 Everything in `public/models/` is named in camelCase — `macPro.glb`, `proDisplayXdr.glb`,
