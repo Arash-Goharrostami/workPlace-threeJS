@@ -27,6 +27,7 @@ import { NARROW_WINDOW } from './notesApp.js';
  * | `lift`     | optional extra camera height, in units of the prop's own height  |
  * | `narrowWidth` | optional: on a narrow screen, the share of the panel's width to frame — for a window drawn smaller than its screen there |
  * | `narrowDistance` | optional: the `distance` used instead on a narrow screen           |
+ * | `narrowBottom` | optional: on a narrow screen, the share of the viewport's height kept clear at the bottom, for the dock over it |
  */
 
 /** The breakpoint the screens change their layout on; the framing follows it. */
@@ -98,6 +99,9 @@ const ANCHORS = {
     // `phoneApps.js`), and they have to be big enough to aim at — and to tap.
     fit: 'screen',
     distance: 1.08,
+    // On a phone the iPhone is height-bound and filled the viewport to its foot, where
+    // the dock then sat over its own dock's icons: a strip is kept clear for it.
+    narrowBottom: 0.14,
     // The phone lies face-up, so it is read from above. The tilt off vertical is small
     // but deliberate: straight down leaves the camera's roll — which way up the phone
     // reads on screen — to rounding error against the world's up vector.
@@ -282,9 +286,12 @@ export function frameAnchor(object, spec, roomCenter, camera) {
   const fov = THREE.MathUtils.degToRad(camera.fov);
   const aspect = Number.isFinite(camera.aspect) && camera.aspect > 0 ? camera.aspect : 1;
 
+  // The strip kept clear at the bottom on a phone (`narrowBottom`): the prop is fitted
+  // into the height above it.
+  const bottom = NARROW.matches ? spec.narrowBottom ?? 0 : 0;
   const fitHeight = face
-    ? face.height / 2 / Math.tan(fov / 2)
-    : radius / Math.sin(fov / 2);
+    ? face.height / (1 - bottom) / 2 / Math.tan(fov / 2)
+    : radius / (1 - bottom) / Math.sin(fov / 2);
   const fitWidth = face
     ? face.width / 2 / (Math.tan(fov / 2) * aspect)
     : radius / Math.sin(Math.atan(Math.tan(fov / 2) * aspect));
@@ -296,6 +303,13 @@ export function frameAnchor(object, spec, roomCenter, camera) {
   );
 
   const tgt = face?.centre ? face.centre.clone() : center;
+  // Then the view slides down by half that strip, so the prop sits above it rather
+  // than centred over it: along the screen's down, which is the world's up turned square
+  // to the line of sight, as the camera (up +y) takes it.
+  if (bottom) {
+    const down = dir.clone().multiplyScalar(dir.y).sub(new THREE.Vector3(0, 1, 0)).normalize();
+    tgt.addScaledVector(down, distance * Math.tan(fov / 2) * bottom);
+  }
   const cam = tgt.clone().addScaledVector(dir, distance);
   cam.y += size.y * (spec.lift ?? 0);
 

@@ -12,6 +12,9 @@ import { setupChess } from '../chess/game.js';
 import { PROFILE, SECTIONS } from './content.js';
 import { currentTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { setSoundMuted, soundMuted } from '../sound.js';
+import { currentLook } from '../look.js';
+import { createHoverGlow } from '../hoverGlow.js';
+import { uiPop } from '../uiSound.js';
 
 /**
  * Résumé mode: the room read as a CV.
@@ -102,10 +105,14 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     if (flight.wideView) flight.to(null, 0);
     else flight.toWide();
   });
-  // Every drawn button wobbles under the finger, as if pressed into the page.
+  // Every drawn button wobbles under the finger, as if pressed into the page — and in
+  // the Paralives look gives a soft pop (`uiSound.js`).
+  const paralives = currentLook() !== 'sketch';
   for (const surface of [dockEl, document.getElementById('menu'), backBtn]) {
     surface?.addEventListener('pointerdown', (event) => {
-      jiggle(event.target.closest('.nav-btn, .menu-item'));
+      const button = event.target.closest('.nav-btn, .menu-item');
+      jiggle(button);
+      if (paralives && button) uiPop();
     });
   }
 
@@ -113,8 +120,9 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     camera, controls, canvas, idleMs,
     idleOrbitEnabled: () => !REDUCED_MOTION.matches,
   });
-  // The hover rim is gone (see above); its callers keep a hook that does nothing.
-  const outlines = { hover() {}, hold() {} };
+  // The hover rim is gone (see above); in the sketch look its callers keep a hook that
+  // does nothing, and in the Paralives look it is a soft warm glow (`hoverGlow.js`).
+  const outlines = paralives ? createHoverGlow() : { hover() {}, hold() {} };
   const screens = setupScreens();
   // A section read on its prop rather than beside it, of which there are two kinds: the
   // wall frames, a group of pictures each of which can be looked at on its own, and the
@@ -529,7 +537,7 @@ function toggle(element, visible) {
  * request. The controls (list, link, back, camera, play, volume, sun, moon) are drawn
  * here as marker strokes in the sketch theme's hand — slightly wobbly lines that
  * overshoot a corner or stop just short of closing, as a pen leaves them — in place of
- * the SVG Repo glyphs still in `public/icons/`. The seven section glyphs, also kept
+ * the SVG Repo glyphs kept in `tmp/originals/icons/`. The seven section glyphs, also kept
  * there, are drawn here as well, each a small picture of the prop its section flies
  * to — the iPhone for Contact, the portrait display for About — so the sheet reads as
  * a map of the desk.

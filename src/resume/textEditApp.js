@@ -1,8 +1,9 @@
 import { blocks, withLook, loadIconsFor, SCALE, BEZEL } from './screen.js';
-import { SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { wallpaperFor } from '../phoneScreen.js';
 import { currentTheme, onThemeChange } from '../theme.js';
-import { loadFace } from '../fonts.js';
-import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
+import { menuBarHeight, drawMenuBar, startClock, MAC_FONT } from '../desktop.js';
+import { forLook, ACCENT } from '../screenLook.js';
+import { releaseCanvas } from '../canvasCompat.js';
 
 /**
  * A section drawn as **TextEdit** instead of as one long page: the document's own
@@ -63,7 +64,7 @@ const RULER = 0.72;
  * between buttons, `swatch` the colour well. `palette` is what the document's blocks
  * are drawn in (`withLook()` in `screen.js`): flat cards in place of glass.
  */
-const TONES = {
+const TONES = forLook({
   light: {
     chrome: '#f6f6f4',
     toolbar: '#f1f1ef',
@@ -128,15 +129,25 @@ const TONES = {
       flat: true,
     },
   },
-};
+}, {
+  light: { accent: ACCENT.light.accent, palette: ACCENT.light },
+  dark: { accent: ACCENT.dark.accent, palette: ACCENT.dark },
+});
 
 /** The look in force for this frame — set at the top of every `render()`. */
 const look = () => TONES[currentTheme()] ?? TONES.light;
 let T = look();
 
-/** The handwritten face the other Mac screens are set in, and how much larger: Caveat runs small. */
-const FONT = SCREEN_FONT;
+/** The Mac's system face (`MAC_FONT`), and how much larger than the page's type it is set. */
+const FONT = MAC_FONT;
 const TYPE = 1.18;
+
+/**
+ * How much smaller than `TYPE` the window's content is set — the document and its title. `TYPE` was
+ * sized for Caveat, which runs small; the system face runs large, and the menu bar,
+ * title bar and toolbar keep `TYPE` while the copy is brought back down by this.
+ */
+const BODY = 0.85;
 
 /** The traffic lights, in their order across the corner. */
 const LIGHTS = ['#ff5f57', '#febc2e', '#28c840'];
@@ -294,7 +305,7 @@ export function createTextEditApp(section, view) {
     const theme = currentTheme();
     if (laid && laid.width === W && laid.theme === theme) return laid;
 
-    const u = W * (section.screenScale ?? 1) * TYPE;
+    const u = W * (section.screenScale ?? 1) * TYPE * BODY;
     const style = { palette: T.palette, face: FONT };
     const pad = u * SCALE.pad;
 
@@ -477,26 +488,34 @@ export function createTextEditApp(section, view) {
   app.render();
   // The bar's clock. `repaint()` is the hook `screen.js` fills in with the one thing
   // this module has no business knowing about — flagging the texture.
-  startClock(() => app.repaint());
+  const stopClock = startClock(() => app.repaint());
 
   /** The palette the document's chips are drawn in, so `screen.js` loads their icons in its inks. */
   app.palette = () => look().palette;
 
   // The theme button repaints the window at once — the kept layout was drawn in the
   // other palette — and again once the chips' icons are in, in their new ink.
-  onThemeChange(() => {
-    laid = null;
+  const stopTheme = onThemeChange(() => {
+    dropLaid();
     app.repaint();
     loadIconsFor(section, look().palette)?.then(() => {
-      laid = null;
+      dropLaid();
       app.repaint();
     });
   });
-  // The handwritten face, which a canvas cannot wait for: drawn again once it is in.
-  loadFace('Caveat').then(() => {
+
+  /** Lets the kept layout go, its pixels at once (`releaseCanvas()`): only a draw reads it. */
+  function dropLaid() {
+    releaseCanvas(laid);
     laid = null;
-    app.repaint();
-  });
+  }
+
+  /** The window is being replaced: its clock and listener stop, as in `notesApp.js`. */
+  app.dispose = () => {
+    stopClock();
+    stopTheme();
+    dropLaid();
+  };
   return app;
 }
 

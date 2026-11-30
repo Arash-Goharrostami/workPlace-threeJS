@@ -1,24 +1,23 @@
 /**
- * Writes a line into an element as though it were being written this moment, to the
- * sound of a pencil — the letters set the rhythm and every one of them is a stroke, so
- * there are exactly as many scratches as characters.
+ * Types a line into an element as though it were being written this moment, to the
+ * sound of a keyboard — the letters set the rhythm and every one of them strikes a
+ * key, so there are exactly as many clicks as characters.
  *
- * The strokes come from a pencil-on-paper recording (freesound community 29272, "pencil").
- * Eight scratches that stand alone in it are cut out, 180 ms each with a short fade in and
- * out, and laid end to end in 250 ms slots to make one sprite:
+ * The keys come from a MacBook keyboard recording (pixabay 586600, "macbook notebook
+ * keyboard typing"). Eight strokes that stand alone in it are cut out, 140 ms each with
+ * a short fade, and laid end to end in 200 ms slots to make one sprite:
  *
  *     ffmpeg -i <original> -filter_complex "
- *       [0:a]atrim=0.317:0.497,asetpts=PTS-STARTPTS,afade=t=in:d=0.01,
- *            afade=t=out:st=0.14:d=0.04,apad=whole_dur=0.25[k0];
- *       … the same for 1.646, 2.561, 5.697, 6.791, 11.073, 12.639, 14.184 …
+ *       [0:a]atrim=1.45:1.59,asetpts=PTS-STARTPTS,afade=t=out:st=0.11:d=0.03,apad=whole_dur=0.2[k0];
+ *       … the same for 8.265, 9.26, 12.31, 17.125, 31.63, 37.685, 42.86 …
  *       [k0]…[k7]concat=n=8:v=0:a=1,loudnorm=I=-16[out]" \
  *       -map "[out]" -ac 1 -ar 48000 -b:a 96k -map_metadata -1 -id3v2_version 0 \
- *       -write_xing 1 public/audio/pencil.mp3
+ *       -write_xing 1 public/audio/typing.mp3
  *
- * 2 s and 25 KB against 1.5 MB. The original is in `tmp/originals/audio/`.
+ * 1.6 s and 20 KB against 1.8 MB. The original is in `tmp/originals/audio/`.
  *
  * Each character plays one slot, chosen at random and nudged a little in pitch and level,
- * so twenty-three letters do not sound like one sample on a loop.
+ * so twenty-three keys do not sound like one sample on a loop.
  *
  * The prompt is shown before the first click, which is exactly when a browser may refuse
  * to make a sound: an AudioContext made now starts suspended unless the page has already
@@ -28,28 +27,25 @@
 
 import { audioBytes } from './preload.js';
 
-export const CLIP_URL = 'audio/pencil.mp3';
+export const CLIP_URL = 'audio/typing.mp3';
 
-/** The sprite: `STROKES` scratches, one every `SLOT` seconds, each `STROKE_LENGTH` long. */
-const STROKES = 8;
-const SLOT = 0.25;
-const STROKE_LENGTH = 0.18;
+/** The sprite: `KEYS` strokes, one every `SLOT` seconds, each `KEY_LENGTH` long. */
+const KEYS = 8;
+const SLOT = 0.2;
+const KEY_LENGTH = 0.14;
 
-/** How loud a stroke is, 0–1, before the small per-stroke variation. Kept soft: it is a prompt, not someone writing beside you. */
+/** How loud a key is, 0–1, before the small per-key variation. Kept soft: it is a prompt, not a typist beside you. */
 const VOLUME = 0.45;
 
-/**
- * Writing pace in ms: a letter every `BASE` give or take `JITTER`, a breath after a space.
- * Unhurried, a hand writing rather than typing; a click skips the rest (see `overlay.js`).
- */
-const BASE = 150;
-const JITTER = 50;
-const SPACE_PAUSE = 120;
+/** Typing pace in ms: a key every `BASE` give or take `JITTER`, a breath after a space. */
+const BASE = 90;
+const JITTER = 35;
+const SPACE_PAUSE = 65;
 
 /** When each character of `message` lands, in ms from the start. */
 function timetable(message) {
   const times = [];
-  let t = 200;
+  let t = 120;
   for (const ch of message) {
     times.push(t);
     t += BASE + (Math.random() * 2 - 1) * JITTER + (ch === ' ' ? SPACE_PAUSE : 0);
@@ -63,7 +59,7 @@ function timetable(message) {
  * mid-sentence.
  */
 export function typePrompt(el, message) {
-  const pencil = openPencil();
+  const keyboard = openKeyboard();
 
   el.textContent = '';
 
@@ -80,7 +76,7 @@ export function typePrompt(el, message) {
     const t = performance.now() - startedAt;
     while (typed < message.length && t >= times[typed]) {
       typed += 1;
-      pencil.stroke();
+      keyboard.strike();
     }
     show(typed);
     if (typed < message.length) frame = requestAnimationFrame(tick);
@@ -93,7 +89,7 @@ export function typePrompt(el, message) {
     done,
     cancel() {
       cancelAnimationFrame(frame);
-      pencil.close();
+      keyboard.close();
       el.textContent = message;
       finished();
     },
@@ -101,12 +97,12 @@ export function typePrompt(el, message) {
 }
 
 /**
- * The sprite, decoded and ready to write from. `stroke()` plays one scratch, or nothing if
+ * The sprite, decoded and ready to strike from. `strike()` plays one key, or nothing if
  * the context is still suspended or the clip has not arrived; `close()` lets it all go.
  */
-function openPencil() {
+function openKeyboard() {
   const Context = window.AudioContext || window.webkitAudioContext;
-  if (!Context) return { stroke() {}, close() {} };
+  if (!Context) return { strike() {}, close() {} };
   const context = new Context();
   let buffer = null;
   audioBytes(CLIP_URL)
@@ -118,19 +114,19 @@ function openPencil() {
   if (context.state === 'suspended') context.resume().catch(() => {});
 
   return {
-    stroke() {
+    strike() {
       if (!buffer || context.state !== 'running') return;
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = 1 + (Math.random() * 2 - 1) * 0.04;
       const gain = context.createGain();
       gain.gain.value = VOLUME * (0.8 + Math.random() * 0.2);
-      // A gentle low-pass takes the hiss off the top; the scratch of the graphite stays.
+      // A gentle low-pass takes the click's edge off; the thud of the key stays.
       const soften = context.createBiquadFilter();
       soften.type = 'lowpass';
-      soften.frequency.value = 7000;
+      soften.frequency.value = 5000;
       source.connect(soften).connect(gain).connect(context.destination);
-      source.start(0, Math.floor(Math.random() * STROKES) * SLOT, STROKE_LENGTH);
+      source.start(0, Math.floor(Math.random() * KEYS) * SLOT, KEY_LENGTH);
     },
     close() {
       context.close().catch(() => {});

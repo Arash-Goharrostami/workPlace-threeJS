@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sketchObject, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 
 /**
  * The printer at work: the carriage slides to and fro along the crossbar, and the cables
@@ -290,8 +291,10 @@ function buildPart() {
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.position.set(NOZZLE.x, BED_Y, NOZZLE.z);
-  // Drawn like the printer it stands in: flat paint in its PLA grey, inked.
-  sketchObject(mesh, { fill: STYLE.printer.vase });
+  // Drawn like the printer it stands in: flat paint in its PLA grey, inked; in the
+  // Paralives look, plastic in the spools' terracotta.
+  const { vase } = currentLook() === 'sketch' ? STYLE.printer : STYLE.printer.paralives;
+  sketchObject(mesh, { fill: vase });
   return mesh;
 }
 

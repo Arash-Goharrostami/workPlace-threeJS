@@ -49,6 +49,8 @@ const FINISH = {
 const REMOTE_STYLE = {
   fill: 0x2b2c31,
   palette: [[0x111111, 0x2b2c31], [0x272828, 0x34353a], [0x3c3c3c, 0x46484d], [0x6d6c6c, 0x8a8c91]],
+  // In the Paralives look: the same tones, in plastic.
+  paralives: { recipe: 'plastic', tone: true },
 };
 
 /** Loads the remote and sets it where it was left, on the desk beside the mat. */

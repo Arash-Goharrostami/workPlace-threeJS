@@ -31,7 +31,7 @@ export const PHONE = '+989115950737';
 const MSISDN = PHONE.replace(/\D/g, '');
 
 const TELEGRAM = 'arashgoharrostami';
-const INSTAGRAM = 'arash.goharrostami';
+const INSTAGRAM = 'arashgoharrostami';
 export const GITHUB = 'arash-goharrostami';
 export const LINKEDIN = 'arash-goharrostami';
 
@@ -58,7 +58,7 @@ const DOCK = [
   { label: 'Phone', view: 'Contact — call', href: `tel:${PHONE}` },
   { label: 'Messages', view: 'Contact — SMS', href: `sms:${PHONE}` },
   { label: 'Telegram', view: 'Contact — Telegram', href: `https://t.me/${TELEGRAM}` },
-  { label: 'Instagram', view: 'Contact — Instagram', href: `https://instagram.com/${INSTAGRAM}` },
+  { label: 'Instagram', view: 'Contact — Instagram', href: `https://www.instagram.com/${INSTAGRAM}/` },
 ];
 
 /** The home row above it, same convention. */
@@ -69,7 +69,7 @@ const HOME = [
     view: 'Contact — email',
     href: `mailto:${PROFILE.email}?subject=${encodeURIComponent('Hello from your site')}`,
   },
-  { label: 'LinkedIn', view: 'Contact — LinkedIn', href: `https://linkedin.com/in/${LINKEDIN}` },
+  { label: 'LinkedIn', view: 'Contact — LinkedIn', href: `https://www.linkedin.com/in/${LINKEDIN}/` },
   { label: 'WhatsApp', view: 'Contact — WhatsApp', href: `https://wa.me/${MSISDN}` },
 ];
 

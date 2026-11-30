@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { loadFace } from '../fonts.js';
-import { TIER } from '../quality.js';
+import { TIER, PHONE, PHONE_SCREEN_EDGE } from '../quality.js';
+import { makeCanvas, releaseCanvas } from '../canvasCompat.js';
 import { maxAnisotropy } from '../textures.js';
 import { SKETCH_LAYER } from '../sketch.js';
 import { currentTheme, onThemeChange } from '../theme.js';
 import { createNotesApp } from './notesApp.js';
 import { createTextEditApp } from './textEditApp.js';
 import { createStackApp } from './stackApp.js';
+import { forLook, ACCENT as SCREEN_ACCENT } from '../screenLook.js';
 
 /**
  * A section drawn on its prop's own screen, instead of in the sidebar.
@@ -36,7 +38,9 @@ import { createStackApp } from './stackApp.js';
  * weak device gets three quarters of it: the screens are the room's biggest textures
  * after the shadow map, and at a phone's distance the type is still sharp.
  */
-const LONG_EDGE = { low: 1600, mid: 2048, high: 2560 }[TIER];
+const LONG_EDGE = PHONE
+  ? Math.min(PHONE_SCREEN_EDGE, { low: 1600, mid: 2048, high: 2560 }[TIER])
+  : { low: 1600, mid: 2048, high: 2560 }[TIER];
 
 /** Width of the scroll indicator down the panel's right edge, as a fraction. */
 const RAIL = 0.006;
@@ -67,15 +71,26 @@ const NARROW_TYPE = 2;
  * Exported because `notesApp.js` draws a window around this same copy and has to match
  * it — a second palette there would drift the first time one of these changed.
  */
-export const INK = '#e7e9ee';
-export const INK_DIM = '#98a1b2';
-export const INK_FAINT = '#7d8595';
-export const ACCENT = '#6ea8fe';
+// In the Paralives look, toned and with a blue accent (`forLook()`).
+const SIDEBAR = forLook({
+  INK: '#e7e9ee',
+  INK_DIM: '#98a1b2',
+  INK_FAINT: '#7d8595',
+  ACCENT: '#6ea8fe',
+  ACCENT_TINT: 'rgba(110, 168, 254, .13)',
+  ACCENT_LINE: 'rgba(110, 168, 254, .35)',
+  GROUND: '#0d0f13',
+  LINE: '#232833',
+}, { ACCENT: SCREEN_ACCENT.dark.accent, ACCENT_TINT: SCREEN_ACCENT.dark.accentTint, ACCENT_LINE: SCREEN_ACCENT.dark.accentLine });
+export const INK = SIDEBAR.INK;
+export const INK_DIM = SIDEBAR.INK_DIM;
+export const INK_FAINT = SIDEBAR.INK_FAINT;
+export const ACCENT = SIDEBAR.ACCENT;
 /** The accent as a wash and a hairline, for the date badges in the timeline. */
-const ACCENT_TINT = 'rgba(110, 168, 254, .13)';
-const ACCENT_LINE = 'rgba(110, 168, 254, .35)';
-export const GROUND = '#0d0f13';
-export const LINE = '#232833';
+const ACCENT_TINT = SIDEBAR.ACCENT_TINT;
+const ACCENT_LINE = SIDEBAR.ACCENT_LINE;
+export const GROUND = SIDEBAR.GROUND;
+export const LINE = SIDEBAR.LINE;
 
 export const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif';
 
@@ -108,7 +123,7 @@ let P = DEFAULT_PALETTE;
  * own parts — `rail` the scroll rail, and the drawing tool bar's `control` (a button's
  * fill), `glyph` (its icon) and `lit` (the lit button, blue in either).
  */
-export const SKETCH_PALETTES = {
+export const SKETCH_PALETTES = forLook({
   light: {
     ink: '#16181c',
     dim: 'rgba(22, 24, 28, 0.62)',
@@ -143,7 +158,7 @@ export const SKETCH_PALETTES = {
     glyph: '#f2f4f8',
     lit: '#2f7cf6',
   },
-};
+}, { light: SCREEN_ACCENT.light, dark: SCREEN_ACCENT.dark });
 
 /** The palette `section` is drawn in as a page: its theme's if `themed`, else today's. */
 function paletteOf(section) {
@@ -310,20 +325,23 @@ function iconsOf(section, palette = DEFAULT_PALETTE) {
   return wanted;
 }
 
-/** Type sizes and spacing, as fractions of the canvas width — so the layout scales. */
+/**
+ * Type sizes and spacing, as fractions of the canvas width — so the layout scales. The
+ * type was set 15% larger to read from the room's distance; `pad` and `lead` kept.
+ */
 export const SCALE = {
   pad: 0.058,
-  eyebrow: 0.024,
-  title: 0.072,
-  text: 0.031,
-  lead_size: 0.037,
+  eyebrow: 0.0276,
+  title: 0.0828,
+  text: 0.0356,
+  lead_size: 0.0425,
   lead: 1.7,
-  label: 0.022,
-  value: 0.034,
-  group: 0.022,
-  chip: 0.026,
-  role: 0.036,
-  heading: 0.05,
+  label: 0.0253,
+  value: 0.0391,
+  group: 0.0253,
+  chip: 0.0299,
+  role: 0.0414,
+  heading: 0.0575,
 };
 
 /**
@@ -590,11 +608,21 @@ export function setupScreens() {
 
       // Laid out full-length once; what the plane shows is a window onto it.
       const view = document.createElement('canvas');
-      view.width = Math.round(LONG_EDGE * (width / height));
-      view.height = LONG_EDGE;
+      // `screenDensity` sizes the canvas to the screen's real size: the laptop's lid is
+      // half the monitor's, and a canvas as large drew and uploaded twice what it shows.
+      const density = section.screenDensity ?? 1;
+      view.width = Math.round(LONG_EDGE * density * (width / height));
+      view.height = Math.round(LONG_EDGE * density);
       const texture = new THREE.CanvasTexture(view);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = maxAnisotropy();
+      // No mipmaps: they are a third as much again on the GPU, rebuilt on every
+      // repaint, and the page is read from close enough that the full size is what
+      // shows. A phone is where the memory runs out (`PHONE`), so only there.
+      if (PHONE) {
+        texture.generateMipmaps = false;
+        texture.minFilter = THREE.LinearFilter;
+      }
 
       // A section marked `app` is a window rather than a page: `notesApp.js` owns what
       // is on the canvas, and everything below — the plane, its seating, its material —
@@ -634,23 +662,51 @@ export function setupScreens() {
         });
       }
       const page = app
-        ? { view, texture, app }
+        ? { view, texture, app, density, layers: null, hover: null, hoverUv: null, settle: 0 }
         : {
-            view, full, texture, scroll: 0,
-            span: Math.max(0, full.height - view.height),
+            view, full, texture,
+            span: Math.max(0, full.laidHeight - view.height),
+            // Opened at the end (`openAt` in `content.js`) or at the top.
+            home: section.openAt === 'end' ? Math.max(0, full.laidHeight - view.height) : 0,
             radius: section.screenRadius ?? 0,
             toolbar: section.toolbar ?? null,
+            header: section.appBar ?? null,
             palette: paletteOf(section),
           };
-      if (!app) blit(page);
-      // The window repaints itself on the minute, for the menu bar's clock, and this is
-      // the half of that it cannot do: the same pairing `scroll()` and `rewind()` below
-      // make by hand.
+      if (!app) {
+        page.scroll = page.home;
+        blit(page);
+      }
+      // A window draws itself on every scroll step, hover, click and clock tick, and each
+      // draw is the whole canvas sent to the GPU again. A wheel fires several times a
+      // frame, so drawing on every call drew and sent it several times for one frame
+      // shown: the scroll's lag and the hover's hitch. From here on `render()` and
+      // `repaint()` only ask for a draw, and the next frame draws once and flags the
+      // texture — the first draw, made as the window was built, stands as it is.
       if (app) {
-        app.repaint = () => {
-          app.render();
-          texture.needsUpdate = true;
+        const draw = app.render.bind(app);
+        let queued = false;
+        app.render = () => {
+          if (queued) return;
+          queued = true;
+          requestAnimationFrame(() => {
+            queued = false;
+            // A draw asked for by a window that has since been replaced.
+            if (page.disposed) return;
+            draw();
+            texture.needsUpdate = true;
+            syncLayer(page);
+            syncHover(page);
+          });
         };
+        app.repaint = app.render;
+        // A window that can hand its scrolling copies over (`layers()`, Notes: the open
+        // note and the list) draws those columns empty from here on, and each copy goes
+        // on a plane of its own over its column.
+        if (app.layers) {
+          app.layered = true;
+          app.render();
+        }
       }
       texture.needsUpdate = true;
 
@@ -704,7 +760,16 @@ export function setupScreens() {
       plane.updateMatrixWorld(true);
 
       plane.userData.page = page;
-      if (app) plane.userData.notes = app;
+      if (app) {
+        plane.userData.notes = app;
+        page.plane = plane;
+        page.size = { width, height };
+        page.hover = hoverMesh(plane);
+        if (app.layers) {
+          page.layers = [];
+          syncLayer(page);
+        }
+      }
       painted.set(prop, { plane, section });
     },
 
@@ -718,9 +783,17 @@ export function setupScreens() {
       if (!page) return false;
       if (page.app) {
         // A window has a column under the pointer; a page has only itself, and ignores
-        // the UV entirely.
-        const moved = page.app.scroll(delta, uv);
-        if (moved) page.texture.needsUpdate = true;
+        // the UV entirely. The delta is in a full-size canvas's pixels.
+        const moved = page.app.scroll(delta * page.density, uv);
+        if (page.layers) {
+          // A copy on its layer moves by its texture's offset alone — nothing drawn,
+          // nothing uploaded — and the window is drawn once the wheel has stopped, for
+          // the scroll rail beside it.
+          syncLayer(page);
+          clearTimeout(page.settle);
+          page.settle = setTimeout(() => page.app.render(), SETTLE_MS);
+        }
+        syncHover(page);
         return moved;
       }
       if (!page.span) return false;
@@ -736,20 +809,21 @@ export function setupScreens() {
       const page = painted.get(prop)?.plane.userData.page;
       if (!page?.app?.setCompact) return;
       page.app.setCompact(on);
-      page.texture.needsUpdate = true;
     },
 
-    /** Back to the top — a section is opened at its beginning, not where it was left. */
+    /**
+     * Back to the top — a section is opened at its beginning, not where it was left —
+     * or to the end for one that opens there (`openAt: 'end'`, the iPad's pad).
+     */
     rewind(prop) {
       const page = painted.get(prop)?.plane.userData.page;
       if (!page) return;
       if (page.app) {
         page.app.rewind();
-        page.texture.needsUpdate = true;
         return;
       }
-      if (!page.scroll) return;
-      page.scroll = 0;
+      if (page.scroll === page.home) return;
+      page.scroll = page.home;
       blit(page);
     },
 
@@ -763,7 +837,7 @@ export function setupScreens() {
       if (!page?.app) return false;
       const id = page.app.hitTest(uv);
       if (!id) return false;
-      if (page.app.select(id)) page.texture.needsUpdate = true;
+      page.app.select(id);
       return true;
     },
 
@@ -772,7 +846,9 @@ export function setupScreens() {
       const page = painted.get(prop)?.plane.userData.page;
       if (!page?.app) return false;
       const id = uv ? page.app.hitTest(uv) : null;
-      if (page.app.setHover(id)) page.texture.needsUpdate = true;
+      page.hoverUv = uv ? uv.clone() : null;
+      page.app.setHover(id);
+      syncHover(page);
       return Boolean(id);
     },
   };
@@ -837,22 +913,32 @@ function blit(page) {
   }
   ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, view.width, view.height);
-  ctx.drawImage(full, 0, scroll, view.width, view.height, 0, 0, view.width, view.height);
+  // The page may be stored smaller than it was laid out (`draw()`): read at its scale.
+  // Clamped to the canvas: rounding can put the last row a pixel past it, and older
+  // Safari draws nothing at all for a source rect that leaves the image.
+  const fit = full.fit ?? 1;
+  const sy = Math.min(scroll * fit, Math.max(0, full.height - 1));
+  const sh = Math.min(view.height * fit, full.height - sy);
+  ctx.drawImage(full, 0, sy, full.width, sh, 0, 0, view.width, sh / fit);
 
   // Only when there is something below: a rail on a page that fits is furniture.
   if (span) {
+    // Below the header, where there is one.
+    const top = page.header ? view.width * HEADER_H : 0;
+    const track = view.height - top;
     const w = view.width * RAIL;
     const x = view.width - w * 3;
-    const height = view.height * (view.height / full.height);
-    const y = (view.height - height) * (scroll / span);
+    const height = track * (view.height / full.laidHeight);
+    const y = top + (track - height) * (scroll / span);
 
     ctx.fillStyle = palette.rail ?? 'rgba(255, 255, 255, .06)';
-    ctx.fillRect(x, 0, w, view.height);
+    ctx.fillRect(x, top, w, track);
     ctx.fillStyle = palette.accent;
     ctx.globalAlpha = 0.5;
     ctx.fillRect(x, y, w, height);
     ctx.globalAlpha = 1;
   }
+  if (page.header) drawHeader(ctx, view.width, page.header, palette);
   if (page.toolbar === 'draw') drawToolbar(ctx, view.width, view.height, palette);
   ctx.restore();
 
@@ -997,11 +1083,232 @@ function glyph(ctx, kind, cx, cy, r) {
         ctx.stroke();
       }
       break;
+    case 'share':
+      // A tray open at the top, an arrow rising out of it.
+      ctx.moveTo(cx - r * 0.35, cy - r * 0.25);
+      ctx.lineTo(cx - r * 0.7, cy - r * 0.25);
+      ctx.lineTo(cx - r * 0.7, cy + r * 0.85);
+      ctx.lineTo(cx + r * 0.7, cy + r * 0.85);
+      ctx.lineTo(cx + r * 0.7, cy - r * 0.25);
+      ctx.lineTo(cx + r * 0.35, cy - r * 0.25);
+      ctx.moveTo(cx, cy + r * 0.35);
+      ctx.lineTo(cx, cy - r * 0.95);
+      ctx.moveTo(cx - r * 0.35, cy - r * 0.6);
+      ctx.lineTo(cx, cy - r * 0.95);
+      ctx.lineTo(cx + r * 0.35, cy - r * 0.6);
+      ctx.stroke();
+      break;
+    case 'more':
+      for (const dx of [-0.6, 0, 0.6]) {
+        ctx.beginPath();
+        ctx.arc(cx + r * dx, cy, r * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
   }
 }
 
+/**
+ * The drawing app's header along the top of the glass: a way back to "Notes" on the
+ * left, the document's name in the middle, share and "…" on the right. A band in the
+ * page's own ground with a hairline under it, painted over the page in `blit()` like
+ * the tool bar, so the copy scrolls in under it and it holds still.
+ */
+const HEADER_H = 0.075;
+
+function drawHeader(ctx, W, title, palette = DEFAULT_PALETTE) {
+  const h = W * HEADER_H;
+  ctx.save();
+  ctx.fillStyle = palette.ground;
+  ctx.fillRect(0, 0, W, h);
+  ctx.fillStyle = palette.line;
+  ctx.fillRect(0, h - Math.max(1, W * 0.0015), W, Math.max(1, W * 0.0015));
+
+  const cy = h * 0.55;
+  const size = h * 0.3;
+  const edge = W * 0.06;
+
+  // Back: a chevron and the app's name, in the accent.
+  ctx.strokeStyle = palette.accent;
+  ctx.fillStyle = palette.accent;
+  ctx.lineWidth = size * 0.14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(edge + size * 0.35, cy - size * 0.5);
+  ctx.lineTo(edge, cy);
+  ctx.lineTo(edge + size * 0.35, cy + size * 0.5);
+  ctx.stroke();
+  ctx.font = `500 ${size}px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Notes', edge + size * 0.7, cy);
+
+  // The document's name, centred.
+  ctx.font = `600 ${size * 1.05}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = palette.ink;
+  ctx.fillText(title, W / 2, cy);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // Share and "…", as small round buttons like the tool bar's.
+  const d = h * 0.56;
+  const ink = palette.glyph ?? '#f2f4f8';
+  ['more', 'share'].forEach((kind, i) => {
+    const bx = W - edge - d / 2 - i * d * 1.3;
+    ctx.beginPath();
+    ctx.arc(bx, cy, d / 2, 0, Math.PI * 2);
+    ctx.fillStyle = palette.control ?? '#2a2d34';
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = d * 0.06;
+    glyph(ctx, kind, bx, cy, d * 0.24);
+  });
+  ctx.restore();
+}
+
 /** Frees one painted plane and everything it owns. */
+/** How long after the last wheel step a layered window is drawn again, for its rail (ms). */
+const SETTLE_MS = 150;
+
+/** A canvas rect (pixels, origin top-left) as a mesh's place and size on `page`'s plane. */
+function placeOnPlane(mesh, page, rect, lift) {
+  const { width, height } = page.size;
+  const { width: W, height: H } = page.view;
+  mesh.scale.set((rect.w / W) * width, (rect.h / H) * height, 1);
+  mesh.position.set(
+    ((rect.x + rect.w / 2) / W - 0.5) * width,
+    (0.5 - (rect.y + rect.h / 2) / H) * height,
+    lift
+  );
+}
+
+/** A unit quad hung on a screen's plane: never picked, drawn into the ink as the plane is. */
+function screenQuad(plane, material) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+  mesh.raycast = () => {};
+  mesh.userData.hidesInk = true;
+  mesh.layers.enable(SKETCH_LAYER);
+  mesh.visible = false;
+  plane.add(mesh);
+  return mesh;
+}
+
+/**
+ * A plane a window's scrolling copy is shown on (`layers()` in `notesApp.js`): the
+ * copy's own full-length canvas as its texture, a window of it picked by the texture's
+ * offset, so scrolling is a change of two numbers rather than a redraw of the screen.
+ */
+function layerMesh(plane) {
+  return screenQuad(plane, new THREE.MeshBasicMaterial({
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  }));
+}
+
+/**
+ * Points each layer at what the window says is showing now (`layers()`, one entry per
+ * column, null for a column drawn into the screen instead), hiding the ones with nothing
+ * to show. A layer's plane is made the first time its column has a copy.
+ */
+function syncLayer(page) {
+  if (!page.layers) return;
+  const copies = page.app.layers();
+  copies.forEach((at, i) => {
+    page.layers[i] ??= layerMesh(page.plane);
+    showCopy(page, page.layers[i], at);
+  });
+}
+
+/** One layer: the copy's rows `top` to `top + rows` on its column's rect, or hidden. */
+function showCopy(page, mesh, at) {
+  if (!at) {
+    mesh.visible = false;
+    return;
+  }
+  const material = mesh.material;
+  if (material.map?.image !== at.canvas) {
+    material.map?.dispose();
+    const map = new THREE.CanvasTexture(at.canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = maxAnisotropy();
+    material.map = map;
+    material.needsUpdate = true;
+  }
+  // Rows `top` to `top + rows` of the copy, its left `cols` pixels; the texture is
+  // flipped, so v counts up from the canvas's bottom.
+  const { width: CW, height: CH } = at.canvas;
+  material.map.repeat.set(at.cols / CW, at.rows / CH);
+  material.map.offset.set(0, 1 - (at.top + at.rows) / CH);
+  placeOnPlane(mesh, page, at.rect, page.size.height * 0.0002);
+  mesh.visible = true;
+}
+
+/** The hover highlight: a soft tint laid over the row under the pointer. */
+function hoverMesh(plane) {
+  const mesh = screenQuad(plane, new THREE.MeshBasicMaterial({
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }));
+  mesh.renderOrder = 1;
+  mesh.userData.key = '';
+  return mesh;
+}
+
+/**
+ * Lays the hover tint over the row or tile the pointer is on, as the window reports it
+ * (`hoverRect()`), or hides it. Drawn here rather than into the window, so a hover
+ * costs no redraw of the screen. Re-read after a scroll or a redraw, since either can
+ * move what is under a pointer that has stayed still.
+ */
+function syncHover(page) {
+  const mesh = page.hover;
+  if (!mesh) return;
+  const { app } = page;
+  if (page.hoverUv && app.hitTest) app.setHover(app.hitTest(page.hoverUv));
+  const box = page.hoverUv ? app.hoverRect?.() : null;
+  if (!box) {
+    mesh.visible = false;
+    mesh.userData.key = '';
+    return;
+  }
+  const key = `${box.x}|${box.y}|${box.w}|${box.h}|${box.fill}`;
+  if (key !== mesh.userData.key) {
+    mesh.userData.key = key;
+    // Rounded at the rect's own size, then brought to a unit quad: the mesh is
+    // stretched back to the rect, so the corners come out round.
+    mesh.geometry.dispose();
+    mesh.geometry = roundedPlane(box.w, box.h, box.r).scale(1 / box.w, 1 / box.h, 1);
+    const [, red, green, blue, alpha = '1'] = box.fill.match(/rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?/) ?? [];
+    mesh.material.color.setRGB(red / 255, green / 255, blue / 255, THREE.SRGBColorSpace);
+    mesh.material.opacity = Number(alpha);
+    placeOnPlane(mesh, page, box, page.size.height * 0.0004);
+  }
+  mesh.visible = true;
+}
+
 function dispose(plane) {
+  // The page's canvases go with it — at once, as iOS would otherwise hold them until
+  // they were collected (`releaseCanvas()`) — and a window stops its clock and listeners.
+  const page = plane.userData.page;
+  if (page) {
+    page.disposed = true;
+    page.app?.dispose?.();
+    releaseCanvas(page.full);
+    releaseCanvas(page.view);
+  }
+  for (const child of [...plane.children]) {
+    child.material.map?.dispose();
+    child.material.dispose();
+    child.geometry.dispose();
+  }
   plane.material.map.dispose();
   plane.material.dispose();
   plane.geometry.dispose();
@@ -1021,11 +1328,16 @@ function draw(section, W) {
   measure.textBaseline = 'top';
   const height = Math.max(LONG_EDGE, Math.ceil(withLook({ palette }, () => flow(measure, section, W))));
 
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = height;
+  // A long section on the wide display passes what iOS will back a canvas with, and
+  // came out blank there; `makeCanvas()` shrinks it to fit, and the page is drawn at
+  // that scale. `laidHeight` is its height as laid out, `fit` the scale `blit()` reads at.
+  const { canvas, scale: fit } = makeCanvas(W, height);
+  canvas.laidHeight = height;
+  canvas.fit = fit;
 
   const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.scale(fit, fit);
 
   ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, W, height);
@@ -1053,11 +1365,15 @@ function flow(ctx, section, W, paint = false) {
   const end = flowBody(ctx, section, W, u, pad, paint);
   face = FONT;
   leading = 1;
-  return end;
+  // A drawing app's tool bar is laid over the bottom of the glass (`drawToolbar()`);
+  // the page runs on past it by its height and a little air, or its last lines could
+  // never scroll clear of the bar.
+  return section.toolbar ? end + W * TOOLBAR_H + pad : end;
 }
 
 function flowBody(ctx, section, W, u, pad, paint) {
-  let y = pad * 1.1 * leading;
+  // Under an app's header (`drawHeader()`), the copy starts below it.
+  let y = pad * 1.1 * leading + (section.appBar ? W * HEADER_H : 0);
 
   ctx.font = `500 ${u * SCALE.eyebrow}px ${face}`;
   if (paint) {
@@ -1170,15 +1486,19 @@ function checklist(ctx, groups, pad, top, W, u, paint) {
 
   let y = top + line * 0.2;
   groups.forEach((group, g) => {
-    ctx.font = `500 ${size * 0.8}px ${face}`;
-    if (paint) {
-      ctx.fillStyle = P.accent;
-      ctx.fillText(group.group, pad, y);
+    // A group with no label (a heading above names it) starts straight on its boxes.
+    const label = group.label ?? group.group;
+    if (label) {
+      ctx.font = `500 ${size * 0.8}px ${face}`;
+      if (paint) {
+        ctx.fillStyle = P.accent;
+        ctx.fillText(label, pad, y);
+      }
+      y += line * 0.85;
     }
-    y += line * 0.85;
 
     ctx.font = `500 ${size}px ${face}`;
-    const done = group.group === 'done';
+    const done = group.ticked ?? group.group === 'done';
     // Wrapped to the pad's width, the turned line hanging in under the first.
     const width = W - pad * 2 - box - gap;
     group.items.forEach((text, i) => {

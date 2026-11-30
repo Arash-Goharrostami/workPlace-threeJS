@@ -51,6 +51,16 @@ export function setTheme(theme) {
   if (theme !== before) for (const listener of listeners) listener(theme);
 }
 
+/**
+ * Drops the kept choice, so the next visit follows the device again. Called when the
+ * room fails to load: a choice that is kept would otherwise bring the visitor back into
+ * the same theme on every reload, and if that theme is what failed, they never get in.
+ * The room open now keeps its theme; only the stored choice goes.
+ */
+export function forgetTheme() {
+  try { localStorage.removeItem(STORAGE_KEY); } catch { /* private mode */ }
+}
+
 /** Flips light ↔ dark. Returns the theme now in force. */
 export function toggleTheme() {
   setTheme(currentTheme() === 'dark' ? 'light' : 'dark');

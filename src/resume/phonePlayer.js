@@ -11,8 +11,9 @@
  * and swapping `src` is what a phone does when you skip. Nothing ever autoplays — every
  * path to `play()` starts at a click, which is the only thing browsers will honour.
  *
- * The tracks live in `public/audio/songs/` re-encoded at 96 kbps with their tags stripped
- * — about 40% of what they arrived as, and inaudibly different coming out of a 7 cm phone.
+ * The tracks live in `public/audio/songs/` re-encoded to mono at 48 kbps and 32 kHz with
+ * their tags stripped — about a fifth of what they arrived as, and still fine coming out of
+ * a phone speaker. A downloaded track is the same file, so it is mono 48k too.
  * The originals are in `tmp/originals/audio/`; the title and artist on each card are what
  * the file's own tags said, and the cover is the art those tags carried, pulled out to
  * `public/audio/covers/` at 256² so it shows before the track itself is fetched. The

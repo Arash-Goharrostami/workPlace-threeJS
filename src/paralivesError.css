@@ -1,0 +1,58 @@
+/*
+ * The error page (`error.html`) in the Paralives look: its own small sheet, since the
+ * page loads `error.js` rather than `main.js` and so none of `paralivesUi.css`. Every rule
+ * is scoped to `html[data-look="paralives"]` (set by `look.js`), laid over the page's own
+ * sketch rules, which stay as they are. The same language as the room's chrome: paper,
+ * Nunito, and a blue pill that lifts and squashes for the way back.
+ */
+
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+html[data-look="paralives"] {
+  --bg: var(--p-paper);
+  --card: var(--p-card);
+  --card-hover: var(--p-card-hover);
+  --pen: var(--p-accent);
+  --ink: var(--p-ink);
+  --ink-dim: var(--p-ink-dim);
+  --ink-faint: var(--p-ink-faint);
+  --accent: var(--p-accent);
+  --ease: cubic-bezier(.34, 1.4, .64, 1);
+  --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .16), 0 1px 3px rgba(var(--p-shadow-rgb), .12);
+  --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .22), 0 2px 6px rgba(var(--p-shadow-rgb), .14);
+  --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .18);
+}
+html[data-look="paralives"][data-theme="dark"] {
+  --pen: var(--p-accent);
+  --accent: var(--p-accent);
+  --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .5), 0 1px 3px rgba(var(--p-shadow-rgb), .4);
+  --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .6), 0 2px 6px rgba(var(--p-shadow-rgb), .45);
+  --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .55);
+}
+
+html[data-look="paralives"] body {
+  font: 15px/1.55 "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-text-stroke: 0;
+}
+html[data-look="paralives"] #eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+html[data-look="paralives"] h1 { font-size: clamp(24px, 4.6vw, 32px); font-weight: 800; letter-spacing: -.01em; }
+html[data-look="paralives"] #line { font-size: 16px; }
+
+/* The way back: a blue pill, no outline, lifting under the pointer and pressed in. */
+html[data-look="paralives"] .sketch {
+  border: 0;
+  box-shadow: var(--soft-shadow);
+}
+html[data-look="paralives"] #back {
+  font-size: 15px; font-weight: 800;
+  color: var(--p-cream); background: var(--pen);
+  transition: transform .22s var(--ease), box-shadow .22s ease, background .2s ease;
+}
+html[data-look="paralives"] #back.sketch:hover { background: var(--pen); transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+html[data-look="paralives"] #back.sketch:active { transform: scale(.96); box-shadow: var(--press-shadow); }
+html[data-look="paralives"] :focus-visible { outline: 3px solid rgba(var(--p-blue-rgb), .55); outline-offset: 2px; }

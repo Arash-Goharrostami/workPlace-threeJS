@@ -47,7 +47,7 @@ export function setupMouseClick({ camera, canvas, mouse, onMoved }) {
         .then((response) => response.arrayBuffer())
         .then((data) => context.decodeAudioData(data));
     }
-    if (context.state === 'suspended') context.resume();
+    if (context.state === 'suspended') context.resume().catch(() => {});
     const source = context.createBufferSource();
     source.buffer = await clip;
     source.playbackRate.value = 1 + spread(0.04);

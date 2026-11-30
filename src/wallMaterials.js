@@ -10,6 +10,9 @@ import { sketchObject, STYLE } from './sketch.js';
  * no light, so neither the photograph nor the split is wanted; the shadows the props
  * cast on them are drawn over the paint (`roomSketch.js`).
  *
+ * In the Paralives look the same call draws them warm cream (`STYLE.room.paralives`),
+ * taking the props' real shadows instead of the drawn ones.
+ *
  * The walls share `GreyMaterial` with the window and the old chair, so the material is
  * replaced rather than mutated, under a name of its own the style paints by.
  */

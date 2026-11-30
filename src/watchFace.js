@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { forLook } from './screenLook.js';
 
 /**
  * The Apple Watch's face: dark on the desk, and lit with the time for a few seconds
@@ -20,8 +21,8 @@ const FADE_MS = 250;
 /** Canvas size — the screen is a few centimetres across, so this is plenty. */
 const CW = 512;
 
-const RED = '#ff3b30';
-const RED_DIM = 'rgba(255, 59, 48, 0.22)';
+// The watch's own red, toned in the Paralives look (`forLook()`): still red.
+const { RED, RED_DIM } = forLook({ RED: '#ff3b30', RED_DIM: 'rgba(255, 59, 48, 0.22)' });
 
 /**
  * Which way up the digits read along the band. The band's axis is found from the

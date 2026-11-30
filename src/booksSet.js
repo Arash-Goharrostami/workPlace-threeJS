@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 
 /**
  * A second set of books on the desk's right: four closed ones among the pile, and one
@@ -66,7 +67,9 @@ export async function addBooksSet(parent) {
   });
   // Sketched once, before the books are pulled apart: each is a mesh of its own, so
   // each is its own part in the ink, and the copies below carry the paint with them.
-  sketchObject(gltf.scene, STYLE.booksSet, { byMap: { Book_Mat: { palette: STYLE.booksSet.palette, facets: true } } });
+  // The covers' tones by look: the sketch's paints, or the Paralives look's accents.
+  const palette = currentLook() === 'sketch' ? STYLE.booksSet.palette : STYLE.booksSet.paralives.palette;
+  sketchObject(gltf.scene, STYLE.booksSet, { byMap: { Book_Mat: { palette, facets: true } } });
   const books = new Map();
 
   for (const spec of BOOKS) {

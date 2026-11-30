@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { materialsOf } from './materials.js';
+import { currentLook } from './look.js';
+import { styleObject } from './style.js';
+import { createParalivesMaterial } from './paralivesMaterial.js';
+import { recipe } from './materialRecipes.js';
+import { BASE } from './palette.js';
 
 /**
  * The sketch theme: the room drawn as an anime still on white paper — flat colour and
@@ -24,16 +29,24 @@ import { materialsOf } from './materials.js';
 export const SKETCH_LAYER = 5;
 
 /** A transparent material below this opacity is glass, and is not drawn at all. */
-const GLASS_OPACITY = 0.5;
+export const GLASS_OPACITY = 0.5;
 
 /** The last part id handed out; `sketchOutline.js` inks a seam where two ids meet. */
 let parts = 0;
 
-/** Each object's paint. */
+/**
+ * Each object's paint. An entry's `paralives` is how the Paralives look draws it
+ * (`styleObject()` in `style.js`), in the palette's tokens (`palette.js`). The comments
+ * there name the tokens' old warm colours (cream, honey, cocoa, warm silver); the
+ * palette has since been cooled, and the same tokens now read misty white, greyed oak,
+ * slate navy and plain silver.
+ */
 export const STYLE = {
   // The aluminium grey of the original: its body material is d4d5d8 at full
   // metalness, which lit reads as a mid grey.
-  display: { fill: 0xa3a6ab },
+  // In the Paralives look: warm silver satin throughout, its lattice and logo printed
+  // in the silver's own darker tone (`litPrint()`).
+  display: { fill: 0xa3a6ab, paralives: { recipe: 'metal' } },
   // Ivory and charcoal for the two sides — charcoal rather than black, so the ink of a
   // black piece's own folds still shows on it. The board's frame and dark squares are
   // the charcoal of the black pieces' side, a step darker; its light squares are the
@@ -42,6 +55,9 @@ export const STYLE = {
     fill: 0x3a3c41,
     fills: { White_player_001: 0xefe9dc, Black_Player_001: 0x56585e },
     squares: 0xe4d9c2,
+    // In the Paralives look: glazed ceramic in the toned sides' colours; the board's
+    // squares printed in it, lit (`litPrint()` in `chessSet.js`).
+    paralives: { recipe: 'ceramic', tone: true },
   },
   // The 3D printer: one atlas, authored dark and grimy, its tones snapped to flat paint
   // — the light of it white, the darks charcoal, the spools' cardboard tan and their
@@ -63,6 +79,23 @@ export const STYLE = {
     bed: 0x2c2e33,
     // The half-printed vase on the bed, in its grey PLA.
     vase: 0xb3b5b9,
+    // In the Paralives look: the same atlas colours as a cream frame, warm grey darks,
+    // honey cardboard and terracotta filament; the bed cocoa, and the vase on it
+    // printed in the spools' terracotta (`printer.js`, `filamentSpools.js`,
+    // `printerJob.js` pick these by look).
+    paralives: {
+      recipe: 'plastic',
+      palette: [
+        [0x989898, BASE.cream],
+        [0x707070, BASE.cream],
+        [0x585858, BASE.cream],
+        [0x202020, BASE.spaceGrey],
+        [0xb08050, BASE.honey],
+        [0x203a40, BASE.terracotta],
+      ],
+      bed: BASE.cocoa,
+      vase: BASE.terracotta,
+    },
   },
   // The desk: a mahogany top with darker grain streaks drawn on it (`deskMaterials.js`),
   // its trestles' shelves a step darker, its frame near-black; and what is built for
@@ -81,12 +114,28 @@ export const STYLE = {
     },
     grain: 0x572c1d,
     grainLight: 0x7a4632,
+    // In the Paralives look: a walnut top with the shader's grain, a lighter honey
+    // shelf, a soft black-brown frame and steel, and blue felt. Walnut, so the desk
+    // stands off the honey floor rather than melting into it. The mats are styled by
+    // `buildFeltMat()` (`deskMat.js`).
+    paralives: {
+      parts: {
+        desk_wood_top: recipe('wood'),
+        desk_wood_shelf: recipe('wood', { color: BASE.honeyDeep }),
+        desk_metal_frame: recipe('darkMetal', { color: BASE.cocoa }),
+        accessory_steel: recipe('darkMetal', { color: BASE.cocoa }),
+        accessory_walnut: recipe('wood'),
+        accessory_felt: recipe('felt'),
+      },
+    },
   },
   // The mirror cube on the desk: its tiles silver, its core black — charcoal, so the
   // ink between the pieces still shows on it.
   cube: {
     fill: 0x2c2e33,
     fills: { Sticker_SPC_SM: 0xc9ccd1 },
+    // In the Paralives look: a cocoa core, its mirror tiles warm silver.
+    paralives: { recipe: 'plastic', tone: true, parts: { Sticker_SPC_SM: recipe('metal', { color: null }) } },
   },
   // Hornet, the Hollow Knight figure: a red cloak, her white mask with its two black
   // eyes (read off its map, `texel`), the body and horns in the figure's own navy.
@@ -104,6 +153,8 @@ export const STYLE = {
       Material_005: 0x221c28,
     },
     mask: 0xf4f1f4,
+    // In the Paralives look (as the other small props): her own colours, toned.
+    paralives: { recipe: 'plastic', tone: true },
   },
   // The Knight, Hornet's companion on the riser: his atlas snapped pixel by pixel
   // (`texel`) — the white mask and its eyes, the black body, the slate cloak and nail,
@@ -125,6 +176,7 @@ export const STYLE = {
       [0x6d7172, 0x4b5266],
       [0x9a9ea4, 0xa3a7ad],
     ],
+    paralives: { recipe: 'plastic', tone: true },
   },
   // The Blender mug: its black glaze charcoal, the logo printed white off its map
   // (`texel`), the coffee a dark roast.
@@ -132,15 +184,19 @@ export const STYLE = {
     fill: 0x2c2e33,
     logo: 0xf1f0ec,
     fills: { coffee: 0x3a2214 },
-  },
-  // The dumbbells: steel-grey bar and handles, charcoal discs.
-  dumbbells: {
-    fill: 0x8d9096,
-    fills: { Base: 0x8d9096, Disks: 0x34363b },
+    // In the Paralives look: glazed ceramic, the coffee in it matte.
+    paralives: { recipe: 'ceramic', tone: true, parts: { coffee: recipe('plastic', { color: null }) } },
   },
   // The room's shell: slate navy walls, a warm grey floor its tile joints are printed
   // on (`floorMaterial.js`), the oak skirting, and the window's frame — the fill — in
   // charcoal. Its glass is drawn (`roomSketch.js`).
+  //
+  // In the Paralives look (`style.js`): cream walls, a lighter, honey oak skirting, and
+  // a floor of honey boards drawn by the shader (`floorWood`). The shell takes the
+  // props' shadows but throws none of its own here; the walls are then let cast
+  // (`castWallShadows()` in `roomSketch.js`), so the sun, which comes in from the
+  // window's side, enters through the window only. What is not listed — the source
+  // window's frame — is cream paint.
   room: {
     fill: 0x2c2e33,
     fills: {
@@ -148,12 +204,26 @@ export const STYLE = {
       room_floor: 0x6a6c70,
       skirting_wood: 0xb08a5a,
     },
+    paralives: {
+      recipe: 'paintedTrim',
+      castShadow: false,
+      parts: {
+        room_wall: recipe('wall'),
+        room_floor: recipe('floorWood'),
+        skirting_wood: recipe('wood', { color: BASE.honey }),
+      },
+    },
   },
   // The roller blind in the window: slate fabric, its headrail, roller and brackets
   // charcoal.
   blind: {
     fill: 0x2c2e33,
     fills: { Tejido: 0x6b717b },
+    // In the Paralives look: butter fabric on cream hardware.
+    paralives: {
+      recipe: 'paintedTrim',
+      parts: { Tejido: recipe('fabric', { color: BASE.butter }) },
+    },
   },
   // The office chair's black, with its gas lift in silver (see `byMap` in
   // `sketchObject()`), and the mesh back a mid grey its weave is printed on.
@@ -161,6 +231,14 @@ export const STYLE = {
     fill: 0x45474c,
     silver: 0xc9ccd1,
     mesh: 0x76797f,
+    // In the Paralives look (`replaceChair.js`): charcoal fabric, as black as the real
+    // chair, the gas lift warm silver, the mesh back a shade lighter so it reads apart.
+    paralives: {
+      recipe: 'fabric',
+      fill: BASE.charcoal,
+      silver: BASE.silver,
+      parts: { phongE5_0: recipe('fabric', { color: BASE.charcoalSoft }) },
+    },
   },
   // The acoustic guitar and its stand, part by part, in its own colours; the blacks
   // as charcoal, so their own ink still shows on them.
@@ -181,12 +259,38 @@ export const STYLE = {
       Strings: 0xc4c7cc,
       Stand: 0x9a6038,
     },
+    // In the Paralives look: its own woods, toned, with the shader's grain; the
+    // blacks and the white inlays plastic, the brass and strings metal.
+    paralives: {
+      recipe: 'wood',
+      tone: true,
+      parts: {
+        Sounboard: recipe('wood', { color: null }),
+        Wood_Back: recipe('wood', { color: null }),
+        Wood_Sides: recipe('wood', { color: null }),
+        Fretboard: recipe('wood', { color: null }),
+        Bridge: recipe('wood', { color: null }),
+        Stand: recipe('wood', { color: null }),
+        Glossy_Black: recipe('plastic', { color: null }),
+        Pickguard: recipe('plastic', { color: null }),
+        Pading: recipe('plastic', { color: null }),
+        Markings: recipe('plastic', { color: null }),
+        SaddleNut: recipe('plastic', { color: null }),
+        Brass_polished: recipe('metal', { color: null }),
+        Strings: recipe('metal', { color: null }),
+      },
+    },
   },
   // The BenQ ScreenBar Halo: a light grey tube, its clamp and caps charcoal, and the
   // reflector under it warm white, standing for the lamp.
   screenbar: {
     fill: 0x3a3c41,
     fills: { Light_Grey: 0xc3c6cb, Reflector: 0xf4ecd8 },
+    // In the Paralives look: warm metal, the reflector under it cream paint.
+    paralives: { recipe: 'darkMetal', tone: true, parts: {
+      Light_Grey: recipe('metal', { color: null }),
+      Reflector: recipe('paintedTrim', { color: null }),
+    } },
   },
   // The AirPods Max, as the Space Grey pair they were baked as: the cups' dark grey
   // aluminium, the cushions and headband canopy near-black, the steel arms lighter, the
@@ -202,6 +306,8 @@ export const STYLE = {
       [0x181818, 0x26272b],
       [0xd8d8d8, 0xa3a7ad],
     ],
+    // In the Paralives look: metal in its own toned tones.
+    paralives: { recipe: 'metal', tone: true },
   },
   // The MacBook: silver aluminium, its keyboard, bezel and ports charcoal, its key
   // legends off-white. Painted by each material's own base colour (`byColour`), the
@@ -220,27 +326,41 @@ export const STYLE = {
       JvMFZolVCdpPqjj: 0x303237,
       ZCDwChwkbBfITSW: 0x303237,
     },
+    // In the Paralives look, by the sketch paint each part gets: the aluminium warm
+    // silver satin, the greys warm space grey, the near-black keys and bezel cocoa —
+    // never black — and the logo and legends cream. A paint missing here is silver.
+    paralives: {
+      recipe: 'metal',
+      paints: {
+        0xc9cbcf: recipe('metal'),
+        0x8d9096: recipe('darkMetal'),
+        0x303237: recipe('plastic', { color: BASE.cocoa }),
+        0xeceae4: recipe('plastic', { color: BASE.cream }),
+      },
+    },
   },
   // The Mac Pro's aluminium; its logos and rear I/O panel in charcoal.
   macPro: {
     fill: 0xc4c7cc,
     fills: { PlscZKCkDvyYAPH: 0x3a3c41, qQMLnQQNJCeQZlf: 0x3a3c41 },
-  },
-  // The pen display: silver stand and frame, its bezel, pen and badge near-black. The
-  // screen keeps its own picture (`penDisplay.js`).
-  penDisplay: {
-    fill: 0xc9ccd1,
-    fills: {
-      black_matte: 0x26272b,
-      huion_black: 0x2c2e33,
-      huion_pen_black: 0x393b40,
-      huion_pen_black_3: 0x393b40,
+    // In the Paralives look: warm silver satin, the two charcoal parts warm space grey,
+    // and the lattice's holes printed in the silver's darker tone (`macPro.js`).
+    paralives: {
+      recipe: 'metal',
+      parts: {
+        PlscZKCkDvyYAPH: recipe('darkMetal'),
+        qQMLnQQNJCeQZlf: recipe('darkMetal'),
+      },
     },
   },
-  // The e-ink paper tablet's slab; its page is the drawn CV (`paperTablet.js`).
-  paperTablet: { fill: 0x5d6168 },
+  // The e-ink paper tablet's slab; its page is the drawn CV (`paperTablet.js`). In the
+  // Paralives look the slab is warm grey plastic.
+  paperTablet: {
+    fill: 0x5d6168,
+    paralives: { recipe: 'plastic', parts: { Material: recipe('plastic', { color: BASE.spaceGrey }) } },
+  },
   // The books' paper edges, cream; their covers are drawn (`bookCovers.js`).
-  books: { fill: 0xefe8d8 },
+  books: { fill: 0xefe8d8, paralives: { recipe: 'paper', tone: true } },
   // The second pile of books, one atlas of real covers: each flat face painted the tone
   // its patch is nearest to on average (`facets`), so a cover is one colour. Pairs of
   // [what the atlas shows, the paint].
@@ -257,6 +377,23 @@ export const STYLE = {
       [0x586667, 0x6f7f80],
       [0x923a21, 0xa8442a],
     ],
+    // In the Paralives look (`booksSet.js`): the same atlas colours painted in the
+    // room's accents — the spines blue, dusty blue, terracotta and rose, the darks cocoa —
+    // and the open book's pages cream paper.
+    paralives: {
+      recipe: 'paper',
+      parts: { Book_Pages: recipe('paper') },
+      palette: [
+        [0x393842, BASE.cocoa],
+        [0xb8af99, BASE.creamDeep],
+        [0xc17146, BASE.terracotta],
+        [0xd7d1c2, BASE.cream],
+        [0x0b0a0b, BASE.cocoa],
+        [0x163336, BASE.blueDeep],
+        [0x586667, BASE.dustyBlue],
+        [0x923a21, BASE.rose],
+      ],
+    },
   },
   // The floor socket: a white plastic face, its lid and frame metal, brass screws,
   // black rubber; the back box (sunk in the desk) a mid grey.
@@ -269,6 +406,13 @@ export const STYLE = {
       NIKEL: 0xa3a7ad,
       TORNILLOS: 0xc89b45,
     },
+    // In the Paralives look: a cream plastic face, its frame, nickel and brass screws metal.
+    paralives: { recipe: 'plastic', tone: true, parts: {
+      METAL: recipe('metal', { color: null }),
+      NIKEL: recipe('metal', { color: null }),
+      TORNILLOS: recipe('metal', { color: null }),
+      CAUCHO: recipe('rubber', { color: null }),
+    } },
   },
   // The iPad Pro in Space Grey, painted by each material's own grey (`byColour`):
   // the frame and back the mid grey, the bezel and camera bump near-black, the lens
@@ -285,11 +429,13 @@ export const STYLE = {
       [0x191919, 0x26272b],
     ],
     fills: { Material_17: 0x26272b, Custom_1: 0x393b40, Custom_2: 0x393b40 },
+    paralives: { recipe: 'metal', tone: true },
   },
   // The Apple Pencil: white, its flat side and tip a soft grey.
   pencil: {
     fill: 0xf1f0ec,
     fills: { 'Plastic.001': 0xa3a7ad },
+    paralives: { recipe: 'plastic', tone: true },
   },
   // The Apple Watch SE, in the black it wears on the desk: the case a charcoal light
   // enough for its own ink to show on it, the sport band a step darker, the crown's
@@ -304,6 +450,9 @@ export const STYLE = {
       Steel: 0xa3a7ad,
       Steel_2: 0xa3a7ad,
     },
+    // Dark metal in the colours above, not the recipe's space grey: the band and case
+    // dark, the crown light.
+    paralives: { recipe: recipe('darkMetal', { color: null }), tone: true },
   },
   // Black Titanium, a charcoal light enough for the ink of its own edges to show on it.
   iphone: {
@@ -316,17 +465,125 @@ export const STYLE = {
       // The Apple logo, lifted so it reads on the flat back.
       dwrMminMXjXXeek: 0x8a8d93,
     },
+    // Dark metal in the titanium above, not the recipe's silver.
+    paralives: { recipe: recipe('darkMetal', { color: null }), tone: true },
   },
   // The props painted in the colours their modules already give them (`own`): the
   // keyboard, trackpad and mouse, the outlet and the power strips, the leads' plugs and
   // cords, the remote, the cable combs, the frames and the sticky notes. A near-black is
-  // lifted to `INK_FLOOR` so the ink of its own edges still shows on it.
-  own: { own: true },
+  // lifted to `INK_FLOOR` so the ink of its own edges still shows on it. In the
+  // Paralives look: plastic in those colours, toned.
+  own: { own: true, paralives: { recipe: 'plastic', tone: true } },
+  // The cords of `cable.js`: their own colours, as `own`, but rubber in the Paralives look.
+  cord: { own: true, paralives: { recipe: 'rubber', tone: true } },
+  // The USB-C leads (`usbCable.js`): rubber in their own white, untoned so it stays white
+  // rather than cream — `cord`'s rubber would paint them cocoa.
+  usbCord: { own: true, paralives: { recipe: recipe('rubber', { color: null }) } },
+  // Three of those with a Paralives look of their own (`style.js`), drawn as `own` in
+  // the sketch look. `color: null` keeps a part in its own colour: the frames'
+  // backing board, the lamp's warm strip.
+  // The wall frames: near-black metal with a tight sheen, the prints on paper with their
+  // own pictures (`keepMaps` in `wallFrames.js`), the mount cream, the backing board its
+  // own colour.
+  frames: {
+    own: true,
+    paralives: {
+      recipe: 'paper',
+      parts: {
+        Gold_14k: recipe('darkMetal', { color: 0x1e1f22, sheen: 0.6, sheenWidth: 0.4, rim: 0.5 }),
+        Papier_blanc: recipe('paper'),
+        material: recipe('paintedTrim', { color: null }),
+      },
+    },
+  },
+  // The Paralives look's window (`roomWindow.js`): its frame, mullion and sashes in the
+  // picture frames' near-black metal, the handles in brushed aluminium.
+  roomWindow: {
+    fill: 0x2f3134,
+    fills: { Window_handle: 0xa3a7ad },
+    paralives: {
+      recipe: recipe('darkMetal', { color: 0x1e1f22, sheen: 0.6, sheenWidth: 0.4, rim: 0.5 }),
+      parts: { Window_handle: recipe('metal') },
+    },
+  },
+  // The candle beside the chess board: an old brass chamberstick and an ivory candle.
+  // `candle.js` names the two parts, which share one material in the model.
+  candle: {
+    fill: 0x6e5c4a,
+    fills: { Wax: 0xe9e4d6 },
+    paralives: {
+      parts: {
+        Holder: recipe('darkMetal', { color: 0x6e5c4a }),
+        Wax: recipe('paper', { color: 0xe9e4d6, sheen: 0.15, sheenWidth: 0.8 }),
+      },
+    },
+  },
+  // The soldering kit (`solderingKit.js` names its parts), in the source's own colours,
+  // sampled off its Sketchfab preview (the download came without its maps) and lifted
+  // out of that render's studio dark: a bright blue silicone mat, a light grey station, a
+  // pale iron, green boards with silver chip lids and near-black parts. The one green in
+  // the room, asked for: it is the kit's.
+  solderingKit: {
+    fill: 0x3179bf,
+    fills: { Station: 0xb3b6c4, Iron: 0xc1cbce, Board: 0x3d8a4e, Chip: 0x9ea5a2, Parts: 0x2a3034 },
+    paralives: {
+      parts: {
+        Mat: recipe('rubber', { color: 0x3179bf }),
+        Station: recipe('plastic', { color: 0xb3b6c4 }),
+        Iron: recipe('plastic', { color: 0xc1cbce }),
+        Board: recipe('plastic', { color: 0x3d8a4e }),
+        Chip: recipe('metal', { color: 0x9ea5a2 }),
+        Parts: recipe('plastic', { color: 0x2a3034 }),
+      },
+    },
+  },
+  // The telescope (`telescope.js` names its two parts): in the Paralives look the body is
+  // painted per piece over white (black tube, silver legs…), so its colour here is only
+  // the sketch look's; the glass a deep blue-black with a sheen.
+  telescope: {
+    fill: 0x2a2b30,
+    fills: { Lenses: 0x0d1220 },
+    paralives: {
+      parts: {
+        Body: recipe('plastic', { color: 0x2a2b30 }),
+        Lenses: recipe('plastic', { color: 0x0d1220, sheen: 0.6, sheenWidth: 0.3 }),
+      },
+    },
+  },
+  // The wall lamp: a warm space-grey bar and arm, a cocoa switch, the strip glowing.
+  wallLamp: {
+    own: true,
+    paralives: {
+      parts: {
+        Metal: recipe('darkMetal'),
+        Plastic: recipe('rubber'),
+        Emissive: recipe('lampShade', { color: null }),
+      },
+    },
+  },
+  // The wall outlet: a cream plate, cocoa sockets.
+  outlet: {
+    own: true,
+    paralives: {
+      parts: {
+        Wall_socket_white: recipe('plastic', { color: BASE.cream }),
+        Wall_socket_black: recipe('rubber'),
+      },
+    },
+  },
   // The rug's two greys, read off its map (`#8b8b8b`, `#656867`) and darkened as the
   // room's floor is, pixel by pixel so its pattern stays (`texel`).
   carpet: {
     fill: 0x4a4b4f,
     palette: [[0x8b8b8b, 0x5c5d61], [0x656867, 0x424448]],
+    // In the Paralives look both greys become the one dark grey (`rug`), in fabric: the
+    // 128² map has stray light pixels that snapped to cream showed as flecks.
+    // It casts no shadow, as `carpet.js` has it: a 1 cm pile on the floor only z-fights.
+    paralives: {
+      recipe: 'fabric',
+      castShadow: false,
+      palette: [[0x8b8b8b, BASE.rug], [0x656867, BASE.rug]],
+    },
   },
 };
 
@@ -712,14 +969,59 @@ export function printMaterial(paper, width, height, draw, { toField = new THREE.
 export function print(mesh, draw, { finest } = {}) {
   const { width, height } = mesh.geometry.userData.quad;
   const old = mesh.material;
-  const paper = old.userData.paper ?? `#${old.color.getHexString()}`;
-  const mat = printMaterial(paper, width, height, draw, { side: old.side, finest });
-  mat.name = old.name;
+  const lit = Boolean(old.userData.paralives);
+  const paper = !lit && old.userData.paper ? old.userData.paper : `#${old.color.getHexString()}`;
+  const printed = printMaterial(paper, width, height, draw, { side: old.side, finest });
+  printed.name = old.name;
+  // On a Paralives surface the print is drawn into it and lit with it.
+  const mat = lit ? litPrint(printed, old) : printed;
   if (old.userData.printed) {
-    old.uniforms.field.value.dispose();
+    (old.uniforms?.field ?? old.userData.paralives.pvField).value.dispose();
     old.dispose();
   }
   mesh.material = mat;
+}
+
+/** How dark a print's lines are on a Paralives surface: that surface's colour times this. */
+const LIT_PRINT_INK = 0.55;
+
+/**
+ * A `printMaterial()` result drawn on the Paralives material `under` (`style.js`):
+ * `under`'s recipe and colour, with the print's field mixed into it before it is lit
+ * (`createParalivesMaterial()`'s `print`). The lines — and a fill left at the ink's
+ * black — take the surface's own colour, darker (`LIT_PRINT_INK`), rather than black:
+ * engraved or painted on, not inked over. A fill of its own colour keeps it.
+ */
+export function litPrint(printed, under) {
+  const u = printed.uniforms;
+  // The print's own paper: `under`'s colour for print(), the light squares on the board.
+  const base = u.paper.value.clone();
+  const ink = base.clone().multiplyScalar(LIT_PRINT_INK);
+  const fill = u.fill.value.equals(INK.color) ? ink : u.fill.value;
+  const mat = createParalivesMaterial(under.userData.recipe, {
+    name: printed.name || under.name,
+    color: base,
+    side: printed.side,
+    map: under.map,
+    vertexColors: under.vertexColors,
+    print: {
+      field: u.field.value,
+      size: u.size.value,
+      toField: u.toField.value,
+      finest: u.finest.value,
+      hold: u.hold.value,
+      fill,
+      ink,
+      reach: FIELD_REACH,
+      depth: INK.depth,
+      halfWidth: INK.halfWidth,
+    },
+  });
+  mat.userData.keepColor = true;
+  mat.userData.printed = true;
+  // The field is the new material's now; only the print's own shader goes.
+  printed.dispose();
+  return mat;
 }
 
 /** The size a `texel` map is upsampled towards before it is snapped. */
@@ -731,7 +1033,7 @@ const TEXEL_SIZE = 1024;
  * `palette` — for a part whose detail is finer than its triangles. Sampled as the source
  * map is, so it lands where the original did.
  */
-function texelMap(source, { threshold = 0.5, light, palette }, style) {
+export function texelMap(source, { threshold = 0.5, light, palette }, style) {
   const map = source.map ?? source.emissiveMap;
   const image = map.image;
   // Upsampled smoothly before it is snapped: snapped at its own size, a small map's
@@ -810,7 +1112,7 @@ function texelMap(source, { threshold = 0.5, light, palette }, style) {
  * that would otherwise be a lone patch of another paint — the filament rolls' flanges
  * read the odd grey triangle as the printer frame's white.
  */
-function toneByMap(mesh, source, { threshold, light, palette, perVertex = false, facets = false, despeckle = 0 }, style) {
+export function toneByMap(mesh, source, { threshold, light, palette, perVertex = false, facets = false, despeckle = 0 }, style) {
   // A model lit by its emissive map alone (the book set's) is read off that instead.
   const { image } = source.map ?? source.emissiveMap;
   const canvas = document.createElement('canvas');
@@ -1017,9 +1319,14 @@ function ownColour(source) {
   return l < floor ? colour.lerp(INK_FLOOR, 1 - l / floor) : colour;
 }
 
-function paint(source, { fill, fills, byColour: pairs, own }) {
+/** The colour `style` paints `source` in: by name, by its own colour, or the fill. */
+export function sketchColour(source, { fill, fills, byColour: pairs, own }) {
+  return fills?.[source?.name] ?? byColour(pairs, source) ?? (own ? ownColour(source) : fill);
+}
+
+function paint(source, style) {
   const mat = new THREE.MeshBasicMaterial({
-    color: fills?.[source?.name] ?? byColour(pairs, source) ?? (own ? ownColour(source) : fill),
+    color: sketchColour(source, style),
     toneMapped: false,
     side: source?.side ?? THREE.FrontSide,
   });
@@ -1065,7 +1372,10 @@ function paint(source, { fill, fills, byColour: pairs, own }) {
  * certificates on the wall, the keycaps' legends, the remote's markings, the sticky
  * notes' handwriting.
  */
-export function sketchObject(root, style, { hide = [], minSize = 0, together = [], flatten = [], creasesOnly = false, byMap = {}, keepScreen = true, sizeEach = false, inkFull, keepMaps = [] } = {}) {
+export function sketchObject(root, style, options = {}) {
+  // Outside the sketch look (`look.js`) the same call draws the Paralives look instead.
+  if (currentLook() !== 'sketch') return styleObject(root, style, options);
+  const { hide = [], minSize = 0, together = [], flatten = [], creasesOnly = false, byMap = {}, keepScreen = true, sizeEach = false, inkFull, keepMaps = [] } = options;
   root.updateMatrixWorld(true);
   const shared = new Map();
   const partOf = (mesh) => {

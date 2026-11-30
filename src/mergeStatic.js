@@ -38,7 +38,6 @@ export const STATIC_PROPS = [
   /^Hollow_Knight$/,
   /^Hornet$/,
   /^BenQ_ScreenBar_Halo$/,
-  /^Dumbbells$/,
 ];
 
 /**

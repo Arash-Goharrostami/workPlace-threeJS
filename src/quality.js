@@ -68,13 +68,37 @@ const DENSE = window.devicePixelRatio >= 2;
  * screen's resolution before the adaptive loop has taken anything, and the loop is
  * there to bring it down if the phone cannot hold it.
  */
-export const QUALITY = {
+const TIERS = {
   low: { pixelRatio: 1, antialias: false, shadowMap: 512, text: 1 },
   mid: { pixelRatio: DENSE ? 2 : 1.5, antialias: false, shadowMap: 1024, text: 1.5 },
   high: { pixelRatio: 2, antialias: true, shadowMap: 2048, text: 2 },
-}[TIER];
+};
 
-export const TEXT_SCALE = QUALITY.text;
+/**
+ * A phone: a touch screen no wider than a phone's on its short side. Its tier still
+ * comes from `decide()`, but iOS Safari gives a tab far less canvas memory than the GPU
+ * would suggest (about 384 MB in all, 16.7 M px per canvas), and past that `getContext`
+ * hands back a blank canvas or none. It also names every iPhone's GPU `Apple GPU`, so
+ * an iPhone 8 and an iPhone 16 both pass `STRONG_GPU` — the GPU is no proof that the
+ * canvases fit. A phone therefore never draws its text canvases past `PHONE_TEXT` or
+ * reads past `PHONE_READING`, whatever its tier. Overridden by `?quality=`, so the old
+ * settings can still be tried on one.
+ */
+export const PHONE = !OVERRIDE
+  && window.matchMedia('(pointer: coarse)').matches
+  && Math.min(window.screen.width, window.screen.height) <= 500;
+const PHONE_TEXT = 1.25;
+const PHONE_READING = 2;
+/** The shadow maps' cap on a phone: a 2048² map is 16 MB, and the room keeps several. */
+const PHONE_SHADOW_MAP = 1024;
+/** Canvas pixels down a screen page's long edge on a phone (`resume/screen.js`). */
+export const PHONE_SCREEN_EDGE = 1600;
+
+export const QUALITY = PHONE
+  ? { ...TIERS[TIER], shadowMap: Math.min(TIERS[TIER].shadowMap, PHONE_SHADOW_MAP) }
+  : TIERS[TIER];
+
+export const TEXT_SCALE = PHONE ? Math.min(QUALITY.text, PHONE_TEXT) : QUALITY.text;
 
 /** Frame budget the adaptive loop holds to, in ms (~42 fps), and the steps it takes. */
 const BUDGET_MS = 24;
@@ -85,8 +109,8 @@ const STEPS = [1.75, 1.5, 1.25, 1, 0.8, 0.65];
  * starts at 1× and is not raised to this — the floor only stops the loop.
  */
 const FLOOR = DENSE ? 1.5 : 0.65;
-/** The pixel ratio cap while a prop is open for reading. */
-const READING_RATIO = 3;
+/** The pixel ratio cap while a prop is open for reading — lower on a phone (`PHONE`). */
+const READING_RATIO = PHONE ? PHONE_READING : 3;
 /** How long the loop watches after `start()`, and how many frames each verdict needs. */
 const WATCH_MS = 8000;
 const SAMPLE = 45;

@@ -33,6 +33,8 @@ export function setupPicking({
   let pressed = null;
   let enabled = true;
   let reading = null;
+  /** The prop being read and its screen's plane, if it has one — see `castReading()`. */
+  let readPlane = null;
   /**
    * Where the pointer last landed on the prop being read, in that plane's UVs.
    *
@@ -103,7 +105,7 @@ export function setupPicking({
     // pointer even though the room's rims are off.
     if (!enabled) {
       if (!reading) return;
-      const { key, hit } = inside ? cast() : { key: null, hit: null };
+      const { key, hit } = inside ? castReading() : { key: null, hit: null };
       screenUv = key === reading ? hit.uv : null;
       // The whole hit, not just its UV: a section read off a group of props — the wall
       // frames — needs to know *which* mesh the pointer is on, which the UV cannot say.
@@ -136,6 +138,31 @@ export function setupPicking({
     )[0];
     if (!hit) return { key: null, hit: null };
     return { key: targets.find((t) => contains(t.object, hit.object))?.key ?? null, hit };
+  }
+
+  /**
+   * `cast()` for the hover while a section is open, run every frame: only the prop being
+   * read can answer it, so only that is cast against — its screen's plane alone when it
+   * shows a window (the plane `screen.js` hangs `userData.page` on), else the prop. Casting
+   * every readable prop each frame ran the ray through the displays', the Mac Pro's and
+   * the MacBook's whole models while a row was hovered, and the window stuttered with it.
+   * A click still casts against them all (`cast()`), since it may open another prop.
+   */
+  function castReading() {
+    const target = targets.find((t) => t.key === reading);
+    if (!target) return { key: null, hit: null };
+    // Found again whenever the screen is painted afresh, which replaces the plane.
+    if (readPlane?.key !== reading || !contains(target.object, readPlane.plane ?? target.object)) {
+      let plane = null;
+      target.object.traverse((node) => {
+        if (!plane && node.userData.page) plane = node;
+      });
+      readPlane = { key: reading, plane };
+    }
+    raycaster.setFromCamera(pointer, camera);
+    const { plane } = readPlane;
+    const hit = (plane ? raycaster.intersectObject(plane, false) : raycaster.intersectObject(target.object, true))[0];
+    return hit ? { key: reading, hit } : { key: null, hit: null };
   }
 
   /** Whether the pointer is on one of the `swallow` objects, which take their own clicks. */

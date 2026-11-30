@@ -22,3 +22,37 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
     this.closePath();
   };
 }
+
+/**
+ * The most pixels iOS Safari will back a single canvas with (4096², whatever the shape).
+ * Past it the canvas is not refused — it simply stays blank, and on some versions
+ * `getContext` returns null — which left the paper tablet's page and the longer pages
+ * on the displays empty on an iPhone.
+ */
+export const MAX_CANVAS_PIXELS = 16777216;
+
+/**
+ * A canvas `width` × `height`, or as near to it as iOS will draw: shrunk uniformly
+ * until it is under `MAX_CANVAS_PIXELS`. Returns `{ canvas, scale }`, `scale` being
+ * what it was shrunk by (1 if it fitted), so the caller can draw at that scale.
+ */
+export function makeCanvas(width, height) {
+  const scale = Math.min(1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, width * height)));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(width * scale));
+  canvas.height = Math.max(1, Math.floor(height * scale));
+  return { canvas, scale };
+}
+
+/**
+ * Lets go of a canvas's pixels now. iOS only frees a canvas's backing store when the
+ * canvas is collected, and counts it against the tab's canvas memory until then — so a
+ * theme switch that drew every screen afresh had the old and the new copies held at
+ * once, and went past the limit. Sizing it to 0 frees the store at once. Only for a
+ * canvas nothing will draw from again.
+ */
+export function releaseCanvas(canvas) {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}

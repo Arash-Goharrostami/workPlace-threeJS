@@ -17,6 +17,9 @@ import { setupRubiksClick } from './rubiksCube.js';
 import { setupPencilNudge } from './pencilNudge.js';
 import { ui } from './overlay.js';
 import { createSketchOutline } from './sketchOutline.js';
+import { useRenderLook } from './renderLook.js';
+import { currentLook } from './look.js';
+import { forgetTheme } from './theme.js';
 
 // The room has two modes. By default it is a resume: the props themselves are the
 // interface, and clicking one opens a section. `?debug` swaps that for the authoring tools — the
@@ -46,16 +49,40 @@ document.body.classList.toggle('begin', !DEBUG);
 // A failure that reaches the page is written onto the overlay rather than only the
 // console — on a phone there is no console to read, and a dark page says nothing.
 // Only the first is shown; whatever follows is a consequence of it.
+//
+// Only while the room is loading, though. The overlay covers everything, and Safari
+// raises errors that break nothing — a ResizeObserver that ran a second pass, a sound
+// the browser would not start without a tap — which once the room was up put the
+// error card over a room that worked. After the load they are logged, not shown.
+// A failure that does reach the overlay also forgets the kept theme (`forgetTheme()`),
+// so a reload starts in the device's own rather than in the one that may have failed.
 let reported = false;
-function report(message) {
+let roomUp = false;
+/** Errors Safari and Chrome raise that say nothing is wrong with the room. */
+const HARMLESS = /ResizeObserver loop|NotAllowedError|AbortError|play\(\) request was interrupted|^Script error\.?$/i;
+/** `fatal` is for what leaves the room unusable whenever it happens — a lost context. */
+function report(message, fatal = false) {
+  if (HARMLESS.test(message)) {
+    console.warn('[workplace]', message);
+    return;
+  }
+  if (roomUp && !fatal) {
+    console.error('[workplace]', message);
+    return;
+  }
   if (reported) return;
   reported = true;
   console.error('[workplace]', message);
+  forgetTheme();
   ui.error(message);
 }
-window.addEventListener('error', (e) => report(`Something broke: ${e.message}`));
+window.addEventListener('error', (e) => report(e.message ? `Something broke: ${e.message}` : 'Script error.'));
 window.addEventListener('unhandledrejection', (e) => {
   const reason = e.reason?.message ?? String(e.reason);
+  if (e.reason?.name && HARMLESS.test(e.reason.name)) {
+    console.warn('[workplace]', reason);
+    return;
+  }
   report(`Something failed to load: ${reason}`);
 });
 
@@ -91,19 +118,15 @@ try {
 // A phone short on memory drops the context instead of erroring; three resumes if the
 // browser hands it back, but the user should know why the room went black meanwhile.
 renderer.domElement.addEventListener('webglcontextlost', () => {
-  report('The device ran out of graphics memory and the room went dark. Reload to try again.');
+  report('The device ran out of graphics memory and the room went dark. Reload to try again.', true);
 });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
 setMaxAnisotropy(renderer);
 useRenderer(renderer);
 renderer.setSize(viewportSize().width, viewportSize().height);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.8;
-renderer.shadowMap.enabled = true;
-// PCFSoft samples the map many times a pixel; on a phone the plain PCF filter is the
-// difference between a steady frame and a stutter, and the softness is lost on its screen.
-renderer.shadowMap.type = TIER === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+// Tone mapping and the shadow filter, as the look in force has them (`renderLook.js`).
+useRenderLook(renderer);
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -120,8 +143,9 @@ controls.autoRotateSpeed = 0.8;
 controls.rotateSpeed = -1;
 
 const environment = setupEnvironment(scene, renderer);
-// The sketch theme's ink, drawn over each frame (see `sketch.js`).
-const outline = createSketchOutline(renderer);
+// The sketch theme's ink, drawn over each frame (see `sketch.js`); the Paralives look
+// (`look.js`) draws none.
+const outline = currentLook() === 'sketch' ? createSketchOutline(renderer) : null;
 let stats = null;
 if (DEBUG) {
   import('./debugPanel.js').then(({ setupDebugPanel }) => {
@@ -136,7 +160,11 @@ if (DEBUG) {
 let resume = null;
 loadModel({ scene, camera, controls, environment, ui }).then((model) => {
   environment.refreshShadows();
-  if (!model) return;
+  if (!model) {
+    forgetTheme();
+    return;
+  }
+  roomUp = true;
   // In both modes: the guitar answers a click whatever else the room is doing — except
   // while the camera is down on it, where `guitarPlay.js` plays it instead.
   const guitarSound = createGuitarSound();
@@ -267,11 +295,42 @@ function startDescent(box) {
   };
 }
 
+/**
+ * Sizes the canvas to the viewport — only when something changed. Setting a canvas's
+ * width, even to the value it has, throws its WebGL buffer away and allocates another,
+ * and iOS fires `resize` each time Safari's toolbar grows or shrinks, and the observer
+ * below on any layout change: on a phone short of memory, every one of those was a
+ * fresh buffer.
+ */
+let sized = '';
 function handleResize() {
   const { width, height } = viewportSize();
+  const key = `${width}x${height}@${renderer.getPixelRatio()}`;
+  if (key === sized) return;
+  sized = key;
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.setSize(width, height);
+  fitDrawingBuffer();
+}
+
+/**
+ * Lowers the pixel ratio when the browser gave a smaller drawing buffer than asked
+ * for. WebGL lets it, short of memory, and three goes on drawing to the size it asked
+ * for — so only a corner of the picture landed in the buffer, and an iPhone showed the
+ * room cut off at the right and the bottom. The ratio is taken down by the shortfall,
+ * so the viewport matches the buffer: the room is drawn whole, a little softer.
+ */
+function fitDrawingBuffer() {
+  const gl = renderer.getContext();
+  const canvas = renderer.domElement;
+  if (!canvas.width || !canvas.height) return;
+  const short = Math.min(gl.drawingBufferWidth / canvas.width, gl.drawingBufferHeight / canvas.height);
+  if (short >= 0.999) return;
+  const ratio = renderer.getPixelRatio() * short;
+  console.warn(`[quality] drawing buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} for a ${canvas.width}×${canvas.height} canvas — pixel ratio down to ${ratio.toFixed(2)}`);
+  renderer.setPixelRatio(ratio);
+  sized = `${viewportSize().width}x${viewportSize().height}@${renderer.getPixelRatio()}`;
 }
 
 window.addEventListener('resize', handleResize);
@@ -368,7 +427,7 @@ renderer.setAnimationLoop(() => {
   resume?.update(dt);
   controls.update();
   renderer.render(scene, camera);
-  outline.render(scene, camera);
+  outline?.render(scene, camera);
   stats?.update();
 });
 

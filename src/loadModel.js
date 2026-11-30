@@ -9,7 +9,8 @@ import { extendBackWall } from './extendBackWall.js';
 import { applyWallMaterials } from './wallMaterials.js';
 import { dressSkirting } from './skirting.js';
 import { applyFloorMaterial } from './floorMaterial.js';
-import { sketchWindow, addRoomShadows, addShadowOverlay } from './roomSketch.js';
+import { sketchWindow, addRoomShadows, addShadowOverlay, castWallShadows } from './roomSketch.js';
+import { currentLook } from './look.js';
 import { clearProps } from './clearProps.js';
 import { addDeskAccessories } from './deskAccessories.js';
 import { addMacbook } from './macbook.js';
@@ -25,7 +26,6 @@ import { addPaperTablet } from './paperTablet.js';
 import { addBooks } from './books.js';
 import { addBooksSet } from './booksSet.js';
 import { addFigurines } from './figurines.js';
-import { addPenDisplay } from './penDisplay.js';
 import { addBlenderMug } from './blenderMug.js';
 import { addFilamentSpools } from './filamentSpools.js';
 import { addPrinterCable } from './printerCable.js';
@@ -33,7 +33,6 @@ import { addChargerCables } from './chargerCables.js';
 import { addDeskApple } from './deskApple.js';
 import { addBlind } from './blind.js';
 import { addGuitar } from './guitar.js';
-import { addDumbbells } from './dumbbells.js';
 import { addCarpet } from './carpet.js';
 import { addMacProCable } from './macProCable.js';
 import { addMacbookUsbCable } from './macbookUsbCable.js';
@@ -52,6 +51,8 @@ import { addScreenbarRemote } from './screenbarRemote.js';
 import { addAirPodsMax } from './airpodsMax.js';
 import { addRubiksCube } from './rubiksCube.js';
 import { addChessSet, MODEL_URL as CHESS_SET_URL } from './chessSet.js';
+import { addCandle, MODEL_URL as CANDLE_URL } from './candle.js';
+import { addSolderingKit, MODEL_URL as SOLDERING_KIT_URL } from './solderingKit.js';
 import { addFloorSocket } from './floorSocket.js';
 import { applyHomeView } from './homeView.js';
 import { preloadAudio } from './preload.js';
@@ -70,7 +71,6 @@ import { MODEL_URL as PRINTER_MODEL_URL } from './printer.js';
 import { MODEL_URL as PAPER_TABLET_URL } from './paperTablet.js';
 import { MODEL_URL as BOOKS_URL } from './books.js';
 import { MODEL_URL as BOOKS_SET_URL } from './booksSet.js';
-import { MODEL_URL as PEN_DISPLAY_URL } from './penDisplay.js';
 import { FIGURES } from './figurines.js';
 import { MODEL_URL as MUG_URL } from './blenderMug.js';
 import { MODEL_URL as FILAMENT_SPOOLS_URL } from './filamentSpools.js';
@@ -89,7 +89,7 @@ import { MODEL_URL as POWER_STRIP_URL } from './powerStrips.js';
 import { MODEL_URL as MAC_PRO_CABLE_URL } from './macProCable.js';
 import { MODEL_URL as BLIND_URL } from './blind.js';
 import { MODEL_URL as GUITAR_URL } from './guitar.js';
-import { MODEL_URL as DUMBBELLS_URL } from './dumbbells.js';
+import { addTelescope, MODEL_URL as TELESCOPE_URL } from './telescope.js';
 import { MODEL_URL as CARPET_URL } from './carpet.js';
 
 /**
@@ -118,20 +118,22 @@ const MODEL_URL = 'models/workplace.glb';
  */
 const PROP_MODELS = [
   DESK_URL, MACBOOK_URL, DISPLAY_URL, USB_CABLE_URL, SCREENBAR_URL, STICKY_NOTES_URL,
-  PRINTER_MODEL_URL, PAPER_TABLET_URL, BOOKS_URL, BOOKS_SET_URL, PEN_DISPLAY_URL,
+  PRINTER_MODEL_URL, PAPER_TABLET_URL, BOOKS_URL, BOOKS_SET_URL,
   ...FIGURES.map((figure) => figure.url), MUG_URL, MAINS_CABLE_URL,
   ...Object.values(APPLE_MODELS), SCREENBAR_REMOTE_URL, AIRPODS_URL, KEYBOARD_URL, TRACKPAD_URL,
   MOUSE_URL, MAC_PRO_URL, CABLE_HOLDER_URL, FLOOR_SOCKET_URL, WALL_OUTLET_URL, WALL_FRAMES_URL,
   WALL_LAMP_URL, POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
+  CANDLE_URL, SOLDERING_KIT_URL,
 ];
 
 /**
- * The props placed after the loading screen has gone (see `placeLater`): about 0.7 MB
+ * The props placed after the loading screen has gone (see `placeLater`): about 0.8 MB
  * that nothing else in the room is placed against, nothing clicks and the resume never
- * frames — the office chair, the filament spools on the floor and the dumbbells. Kept
+ * frames — the office chair, the filament spools on the floor and the telescope in the
+ * corner. Kept
  * out of `PROP_MODELS` so their bytes do not compete with the props the screen waits on.
  */
-const LATER_MODELS = [CHAIR_URL, FILAMENT_SPOOLS_URL, DUMBBELLS_URL];
+const LATER_MODELS = [CHAIR_URL, FILAMENT_SPOOLS_URL, TELESCOPE_URL];
 
 /**
  * Loads the converted Workplace model, recenters it on the origin and frames
@@ -156,7 +158,6 @@ const OBJECTS = [
   'paper tablet',
   'books',
   'book set',
-  'pen display',
   'figurines',
   'mug',
   'printer cable',
@@ -167,6 +168,8 @@ const OBJECTS = [
   'airpods max',
   'rubiks cube',
   'chess set',
+  'candle',
+  'soldering kit',
   'peripherals',
   'mouse',
   'mac pro',
@@ -268,10 +271,16 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         applyFloorMaterial(model);
         // The window wall's skirting overshoots the wall at both ends; trim it to fit.
         dressSkirting(model, backWall ?? undefined);
-        // The window and the skirting filed under it, drawn like the walls; then the
-        // props' shadows laid over the painted floor and walls.
-        sketchWindow(model);
-        addRoomShadows(model);
+        // The window and the skirting filed under it, drawn like the walls; then, in
+        // the sketch look only, the props' shadows laid over the painted floor and
+        // walls — the Paralives look's surfaces catch real shadows (`look.js`), and its
+        // sun comes in from the window's side.
+        const win = sketchWindow(model);
+        if (currentLook() === 'sketch') addRoomShadows(model);
+        else {
+          castWallShadows(model);
+          if (win) environment.lightFrom(new THREE.Box3().setFromObject(win).getCenter(new THREE.Vector3()));
+        }
         // The room now catches its own shadows; the stand-in ground would only show those outside it.
         environment.hideGround();
 
@@ -347,11 +356,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
             console.warn('[book set] failed to load:', error);
           }));
 
-          // A pen display on its stand, on the right of the desk, at an authored spot of its own.
-          await place('pen display', addPenDisplay(model).catch((error) => {
-            console.warn('[pen display] failed to load:', error);
-          }));
-
           // Two figurines standing at authored spots of their own; each catches for itself.
           await place('figurines', addFigurines(model));
 
@@ -394,6 +398,14 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           // The chess set beside it, pieces in their opening ranks, at an authored spot.
           await place('chess set', addChessSet(model).catch((error) => {
             console.warn('[chess set] failed to load:', error);
+          }));
+          // A candle beside the board, lit at night so the board can be seen.
+          await place('candle', addCandle(model).catch((error) => {
+            console.warn('[candle] failed to load:', error);
+          }));
+          // A soldering kit on its mat, at an authored spot of its own.
+          await place('soldering kit', addSolderingKit(model).catch((error) => {
+            console.warn('[soldering kit] failed to load:', error);
           }));
           const mat = addDeskMat(model, swap.desk);
           await place('peripherals', addPeripherals(model, mat).catch((error) => {
@@ -498,7 +510,7 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           return null;
         }));
         // The rug is flat paint, which shows no shadow: it gets the room's own overlay.
-        if (carpet) addShadowOverlay(carpet);
+        if (carpet && currentLook() === 'sketch') addShadowOverlay(carpet);
 
         darkenScene(model);
 
@@ -537,17 +549,16 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
  * for by the loading screen.
  *
  * The chair keeps the room's own low-poly chair standing in until it is ready (see
- * `replaceChair.js`), so the seat is never empty. It and the dumbbells are measured off
- * the guitar, which the chain has already placed.
+ * `replaceChair.js`), so the seat is never empty. It is measured off the guitar, which
+ * the chain has already placed.
  */
 function placeLater({ model, swap, carpet, environment }) {
   prefetchGLB(LATER_MODELS);
   const guitar = model.getObjectByName('Guitar_on_stand');
-  const floor = model.getObjectByName('floor');
   const settle = (prop) => {
     if (!prop) return;
     darkenScene(prop);
-    // The dumbbells are on the merge list, and arrive after the room-wide pass ran.
+    // A later prop on the merge list arrives after the room-wide pass ran.
     mergeStatic(prop);
     environment.refreshShadows();
   };
@@ -558,11 +569,10 @@ function placeLater({ model, swap, carpet, environment }) {
   addFilamentSpools(model).then(settle, (error) => {
     console.warn('[filament spools] failed to load:', error);
   });
-  if (swap) {
-    addDumbbells(model, guitar, floor).then(settle, (error) => {
-      console.warn('[dumbbells] failed to load:', error);
-    });
-  }
+  // The telescope in the corner by the window, at an authored spot of its own.
+  addTelescope(model).then(settle, (error) => {
+    console.warn('[telescope] failed to load:', error);
+  });
 }
 
 /** Whether a mesh belongs to the room's floor, which never needs to cast. */

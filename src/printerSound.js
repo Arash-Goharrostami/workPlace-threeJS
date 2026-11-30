@@ -89,7 +89,7 @@ export function setupPrinterSound(printer) {
     printer.add(sound);
 
     const context = listener.context;
-    if (context.state === 'suspended') context.resume();
+    if (context.state === 'suspended') context.resume().catch(() => {});
 
     // Fetched under the loading bar (see `preload.js`), so this is only the decode.
     audioBytes(CLIP_URL)

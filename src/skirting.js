@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { STYLE } from './sketch.js';
+import { styleObject } from './style.js';
+import { currentLook } from './look.js';
 
 /**
  * The skirting board along the foot of the window wall. The room model files it
@@ -9,7 +12,9 @@ import * as THREE from 'three';
  *
  * So it is trimmed to the wall — the free end flush with the wall's own, the corner
  * end at the back wall's inside face, since the wall itself runs on through the
- * corner — and given a wood of its own.
+ * corner — and given a wood of its own. The sketch look paints it with the window it is
+ * filed under (`sketchWindow()`); the Paralives look, which leaves the window out, styles
+ * it here (`STYLE.room`).
  */
 
 const SKIRTING = 'pCube48';
@@ -66,6 +71,7 @@ export function dressSkirting(model, backWall = model.getObjectByName(BACK_WALL)
   board.traverse((node) => {
     if (node.isMesh) node.material = wood;
   });
+  if (currentLook() !== 'sketch') styleObject(board, STYLE.room);
 
   return board;
 }

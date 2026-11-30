@@ -3,6 +3,9 @@ import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
 import { NIGHT } from './sketchOutline.js';
 import { currentTheme, onThemeChange } from './theme.js';
+import { currentLook } from './look.js';
+import { DARK } from './palette.js';
+import { fade, FADE_MS } from './fade.js';
 
 /**
  * A bar lamp on the back wall, over the certificates: a metal bar with a light strip
@@ -51,6 +54,17 @@ const LIT_STRIP = 0xfffaf0;
 const PICTURE = { drop: 12, top: 0.95, spread: 0.4, below: 10, wall: 3, front: 2 };
 
 /**
+ * The Paralives look's picture light, a real one where the sketch's is drawn by the night
+ * pass: a wide, soft spot from the strip down over the frames, in the lamp colour,
+ * casting no shadow (no shadow map to pay for). `out` is how far in front of the strip it
+ * sits, so the bar does not hide it, and `aimBelow` how far under the frames' middle it
+ * points, in cm. `reach` is how far it goes, against its distance to the frames' bottom
+ * edge: with no shadow it passed through the desk and lit the floor under it, so it fades
+ * out a little below the frames instead.
+ */
+const PICTURE_LIGHT = { color: DARK.lampLight, intensity: 2.5, cone: 0.9, penumbra: 1, out: 2, aimBelow: 6, reach: 1.5 };
+
+/**
  * Where it hangs, in world centimetres and degrees (`YXZ`, as edit mode's readout
  * prints it). Null centres it over the frames instead — see `mountOnWall()`.
  */
@@ -81,7 +95,7 @@ export async function addWallLamp(parent, wall, frames) {
   });
   // Drawn in the sketch theme: the metal bar and arm in their own grey, the switch
   // near-black, the strip a warm white — flat and inked.
-  sketchObject(lamp, STYLE.own);
+  sketchObject(lamp, STYLE.wallLamp);
 
   // Parented before measuring: the model root carries an offset of its own, so a box
   // taken while the lamp is still detached would be in the wrong frame.
@@ -131,10 +145,58 @@ function lightFrames(strips, frames) {
 
   // The paint `sketchObject()` gave the strip, brightened and kept lit at night.
   const paints = [...new Set(strips.map((mesh) => mesh.material))];
+  if (currentLook() !== 'sketch') {
+    lightFramesParalives(strip, box, frames.parent, paints);
+    return;
+  }
   const useTheme = (theme) => {
     const night = theme === 'dark';
     for (const paint of paints) paint.color.set(night ? LIT_STRIP : WARM);
     for (const mesh of strips) mesh.userData.hidesInk = night;
+  };
+  useTheme(currentTheme());
+  onThemeChange(useTheme);
+}
+
+/**
+ * The Paralives look's picture light (`PICTURE_LIGHT`), hung in `parent` from the strip's
+ * world box down over the frames' (`box`), and the strip itself glowing only while it is
+ * on — both faded in and out with the theme (`fade.js`), the first time snapped.
+ */
+function lightFramesParalives(strip, box, parent, paints) {
+  const light = new THREE.SpotLight(PICTURE_LIGHT.color, 0, 0, PICTURE_LIGHT.cone, PICTURE_LIGHT.penumbra, 0);
+  light.name = 'Wall_lamp_light';
+  light.castShadow = false;
+  const from = new THREE.Vector3((strip.min.x + strip.max.x) / 2, strip.min.y, strip.max.z + PICTURE_LIGHT.out);
+  const to = new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2 - PICTURE_LIGHT.aimBelow, box.max.z);
+  const bottom = new THREE.Vector3((box.min.x + box.max.x) / 2, box.min.y, box.max.z);
+  light.distance = from.distanceTo(bottom) * PICTURE_LIGHT.reach;
+  parent.updateMatrixWorld(true);
+  light.position.copy(parent.worldToLocal(from));
+  light.target.position.copy(parent.worldToLocal(to));
+  parent.add(light, light.target);
+
+  const glows = paints.map((paint) => ({ paint, glow: paint.emissive?.clone() ?? new THREE.Color() }));
+  let lit = 0;
+  let stopFade = null;
+  let first = true;
+  const set = (amount) => {
+    lit = amount;
+    light.intensity = PICTURE_LIGHT.intensity * amount;
+    for (const { paint, glow } of glows) paint.emissive?.copy(glow).multiplyScalar(amount);
+  };
+  const useTheme = (theme) => {
+    const night = theme === 'dark';
+    stopFade?.();
+    // Never hidden, only dimmed to 0: a change in the count of lights recompiles every
+    // material's shader (see `fadeTheme()` in `lampLight.js`).
+    if (first) {
+      first = false;
+      set(night ? 1 : 0);
+      return;
+    }
+    const start = lit;
+    stopFade = fade(FADE_MS, (t) => set(start + ((night ? 1 : 0) - start) * t));
   };
   useTheme(currentTheme());
   onThemeChange(useTheme);

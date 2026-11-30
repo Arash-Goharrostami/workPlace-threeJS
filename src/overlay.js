@@ -150,7 +150,7 @@ export const ui = {
     return new Promise((resolve) => {
       const onDown = () => {
         el.removeEventListener('pointerdown', onDown);
-        // Cut short: the line stops where it is, its pencil with it.
+        // Cut short: the line stops where it is, its keys with it.
         skipped = true;
         prompt?.cancel();
         jiggle(text);

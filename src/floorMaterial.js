@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { projectPlanarUVs } from './wallMaterials.js';
 import { printMaterial, sketchObject, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 
 /**
  * The room's floor, in the sketch theme: a flat warm grey with the tiles' joints
@@ -32,6 +33,9 @@ export function applyFloorMaterial(model) {
     if (node.isMesh) node.material = new THREE.MeshBasicMaterial({ name: FLOOR });
   });
   sketchObject(floor, STYLE.room);
+  // The Paralives look's boards and their joints are the shader's (`floorWood`), from
+  // the world position: no print over them and no UVs to lay it by.
+  if (currentLook() !== 'sketch') return floor;
 
   const joints = printMaterial(STYLE.room.fills[FLOOR], TILE, TILE, (ctx) => {
     ctx.beginPath();

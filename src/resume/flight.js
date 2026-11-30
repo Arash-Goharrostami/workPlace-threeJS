@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { setupIdleOrbit } from './idleOrbit.js';
+import { currentLook } from '../look.js';
 
 /**
  * The camera's travel between the room overview and a prop.
@@ -19,7 +20,26 @@ export const FLIGHT_MS = 1700;
 export const RETURN_MS = 2600;
 
 /** Zero velocity *and* zero acceleration at both ends — a plain cubic still lurches. */
-const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+const smootherstep = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+
+/**
+ * How far past its mark the Paralives look's flight carries before it settles back,
+ * as the back-out curve's constant: 0.75 is about 2% of the way.
+ */
+const SETTLE = 0.75;
+
+/**
+ * The flights' ease. The sketch look's stops dead on its mark; the Paralives look's
+ * (`look.js`) starts as softly, then runs a touch past the mark and settles back onto it,
+ * as a hand-held camera does — a back-out curve laid over the smootherstep, still 0 and
+ * exactly 1 at its ends.
+ */
+const ease = currentLook() === 'sketch'
+  ? smootherstep
+  : (t) => {
+    const u = smootherstep(t) - 1;
+    return 1 + (SETTLE + 1) * u * u * u + SETTLE * u * u;
+  };
 
 /** How far the camera may swing left/right of an open prop's own viewing angle. */
 const OPEN_AZIMUTH = THREE.MathUtils.degToRad(50);
@@ -52,6 +72,17 @@ const ARC_FROM = THREE.MathUtils.degToRad(60);
 const ARC_LIFT = THREE.MathUtils.degToRad(25);
 /** The share of an arc flown before the distance and height start to close on the end. */
 const ARC_HOLD = 0.35;
+
+/**
+ * A flight with either end within this of straight down — the CV on the paper tablet,
+ * read from above, and the phone — is flown round the target rather than straight.
+ * Looking down, the camera's roll is set by the small horizontal part of its offset
+ * from the target alone, and on a straight line that part keeps the start's heading
+ * until the very end: the sheet was seen turned the whole way in, then snapped round
+ * about 90° as it landed. Round the target, the heading (and so the roll) turns evenly
+ * over the whole flight.
+ */
+const OVERHEAD = THREE.MathUtils.degToRad(20);
 
 /**
  * How far an inward flight (see `to`) bows toward the middle of the room at its
@@ -186,8 +217,9 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
 
   /**
    * Builds the flight from where the camera is now to `camTo`/`tgtTo`, and decides
-   * whether it is a line or an arc (see `ARC_FROM`): the spherical coordinates of both
-   * ends about their targets, the azimuth delta wrapped to the short way round.
+   * whether it is a line, an arc (see `ARC_FROM`) or flown round an overhead target
+   * (see `OVERHEAD`): the spherical coordinates of both ends about their targets, the
+   * azimuth delta wrapped to the short way round.
    */
   const startFlight = ({ camTo, tgtTo, voffTo, duration, inward = false }) => {
     const camFrom = camera.position.clone();
@@ -196,12 +228,14 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
     const end = new THREE.Spherical().setFromVector3(camTo.clone().sub(tgtTo));
     let delta = end.theta - from.theta;
     delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const arc = Math.abs(delta) > ARC_FROM ? { from, end, delta } : null;
     flight = {
       camFrom, tgtFrom, camTo, tgtTo,
       voffFrom: voff, voffTo,
       start: performance.now(),
       duration,
-      arc: Math.abs(delta) > ARC_FROM ? { from, end, delta } : null,
+      arc,
+      overhead: !arc && Math.min(from.phi, end.phi) < OVERHEAD ? { from, end, delta } : null,
       inward,
     };
   };
@@ -302,6 +336,17 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
         const polar = from.phi + (end.phi - from.phi) * e2 - ARC_LIFT * Math.sin(Math.PI * t);
         camera.position
           .setFromSphericalCoords(radius, Math.max(0.05, polar), from.theta + delta * e)
+          .add(controls.target);
+      } else if (flight.overhead) {
+        // Round the target, every coordinate on the same ease (see `OVERHEAD`): the
+        // page turns evenly on the way in instead of snapping round as it lands.
+        const { from, end, delta } = flight.overhead;
+        camera.position
+          .setFromSphericalCoords(
+            from.radius + (end.radius - from.radius) * e,
+            Math.max(1e-3, from.phi + (end.phi - from.phi) * e),
+            from.theta + delta * e,
+          )
           .add(controls.target);
       } else {
         camera.position.lerpVectors(flight.camFrom, flight.camTo, e);

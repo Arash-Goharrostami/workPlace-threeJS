@@ -4,6 +4,10 @@ import { sketchObject, STYLE } from './sketch.js';
 import { drawPortfolioPage } from './resume/portfolioPage.js';
 import { TEXT_SCALE } from './quality.js';
 import { maxAnisotropy } from './textures.js';
+import { currentLook } from './look.js';
+import { createParalivesMaterial } from './paralivesMaterial.js';
+import { currentTheme, onThemeChange } from './theme.js';
+import { fade, FADE_MS } from './fade.js';
 
 /**
  * An e-ink paper tablet lying on the desk's right-hand side, between the Apple pieces
@@ -45,6 +49,13 @@ const PAGE_MATERIAL = 'Material_002';
  * board read as a notepad, and the page on it was too small to make out.
  */
 const TABLET_WIDTH = 25.8;
+
+/**
+ * The page's front light at night in the Paralives look, as a share of its own colour:
+ * the tablet lies outside the ScreenBar's cone, and by moonlight alone the CV could not
+ * be read. Off by day, faded with the theme.
+ */
+const FRONT_LIGHT = 0.35;
 
 /**
  * Where the tablet lies, in world centimetres and degrees — set by hand in edit mode and
@@ -119,10 +130,44 @@ function pageMaterial() {
   texture.flipY = true;
   texture.anisotropy = maxAnisotropy();
 
-  const material = new THREE.MeshBasicMaterial({ name: PAGE_MATERIAL, map: texture, toneMapped: false });
+  // E-ink, not a lit screen: in the Paralives look the page is paper lit with the room,
+  // as the magazine's are.
+  const material = currentLook() === 'sketch'
+    ? new THREE.MeshBasicMaterial({ name: PAGE_MATERIAL, map: texture, toneMapped: false })
+    : createParalivesMaterial('paper', { name: PAGE_MATERIAL, map: texture, color: 0xffffff });
   material.userData.keepColor = true;
   material.userData.sketch = true;
+  if (material.emissive) frontLight(material, texture);
   return material;
+}
+
+/**
+ * Glows the page through its own canvas at night (`FRONT_LIGHT`), dark by day. Only the
+ * strength changes, so nothing recompiles; the first time it is snapped, after that
+ * faded with the theme, as the wall lamp's glow is.
+ */
+function frontLight(material, texture) {
+  material.emissiveMap = texture;
+  let lit = 0;
+  let stopFade = null;
+  let first = true;
+  const set = (amount) => {
+    lit = amount;
+    material.emissive.setScalar(FRONT_LIGHT * amount);
+  };
+  const useTheme = (theme) => {
+    const night = theme === 'dark' ? 1 : 0;
+    stopFade?.();
+    if (first) {
+      first = false;
+      set(night);
+      return;
+    }
+    const start = lit;
+    stopFade = fade(FADE_MS, (t) => set(start + (night - start) * t));
+  };
+  useTheme(currentTheme());
+  onThemeChange(useTheme);
 }
 
 /**

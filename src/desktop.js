@@ -21,6 +21,13 @@
 const FONT = '"Avenir Next", "Helvetica Neue", Helvetica, sans-serif';
 
 /**
+ * The face the Mac screens' apps (Notes, TextEdit, Stack) are set in: the Mac's own
+ * system face, as a real Mac draws them — sharper at a distance than a handwritten one,
+ * and nothing to download.
+ */
+export const MAC_FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif';
+
+/**
  * The menu bar's height in canvas pixels, off the **shorter** edge of the glass.
  *
  * macOS's bar is a fixed number of points however large or tall the display is, so a
@@ -222,14 +229,16 @@ function drawControlCentre(c, right, y, h, ink = '#ffffff') {
 /**
  * Repaints on the minute. Checked once a second but only drawn when the string the bar
  * would show has actually changed — the same guard `iphone15Pro.js` puts on its clock,
- * and it matters more here, where a repaint is a four-megapixel canvas.
+ * and it matters more here, where a repaint is a four-megapixel canvas. Returns a stop,
+ * for a window that is being replaced.
  */
 export function startClock(paint) {
   let shown = clockText();
-  setInterval(() => {
+  const id = setInterval(() => {
     const now = clockText();
     if (now === shown) return;
     shown = now;
     paint();
   }, 1000);
+  return () => clearInterval(id);
 }

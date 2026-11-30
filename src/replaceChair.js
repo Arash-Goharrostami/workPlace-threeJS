@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, printMaterial, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 
 /**
  * Swaps the room's low-poly `Chair01_Chair` for the black mesh-back office chair.
@@ -150,14 +151,23 @@ export async function replaceChair(model, deskBox, carpet, guitar) {
 
 /**
  * Loads the chair in the sketch theme: the frame painted black and silver, the mesh back
- * a grey panel with its weave printed in ink. As authored — Y-up, on its castors,
- * facing +z — at the model's own scale.
+ * a grey panel with its weave printed in ink. In the Paralives look (`look.js`) the frame
+ * is charcoal and silver, split off its map the same way, and the back dark grey fabric
+ * whose weave is the shader's. As authored — Y-up, on its castors, facing +z — at
+ * the model's own scale.
  */
 export async function loadChair() {
   const chair = (await loadGLB(MODEL_URL)).scene;
   chair.traverse((node) => {
     if (node.isMesh) node.castShadow = true;
   });
+  if (currentLook() !== 'sketch') {
+    const look = STYLE.chair.paralives;
+    sketchObject(chair, { ...STYLE.chair, fill: look.fill }, {
+      byMap: { [FRAME]: { threshold: 0.5, light: look.silver } },
+    });
+    return chair;
+  }
   sketchObject(chair, STYLE.chair, SKETCH_OPTIONS);
   chair.traverse((node) => {
     if (node.isMesh && node.material.name === MESH_BACK) printWeave(node);

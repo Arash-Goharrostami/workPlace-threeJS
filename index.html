@@ -16,6 +16,8 @@
     <!-- The handwriting the chrome is written in: wanted by the loading text and the
          welcome card, so it is fetched alongside the cube rather than when CSS asks. -->
     <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- The Paralives look's rounded sans, which its chrome is set in. -->
+    <link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="audio/cubeTurns.mp3" as="fetch" crossorigin />
     <link rel="preload" href="models/workplace.glb" as="fetch" crossorigin />
     <link rel="preload" href="models/desk.glb" as="fetch" crossorigin />
@@ -35,6 +37,10 @@
         document.documentElement.dataset.theme = theme;
       })();
     </script>
+    <!-- The look on <html> before the first paint (`src/look.js`), filled in by `vite.config.js`. -->
+    <!-- look -->
+    <!-- The Paralives palette (`src/palette.js`), filled in by `vite.config.js`. -->
+    <!-- palette -->
     <style>
       /* The chrome is drawn like the room (the sketch theme): flat paper-coloured cards
          outlined in black marker, with a hard ink shadow under them. `--bg` is the room's
@@ -126,7 +132,7 @@
       /* The mirror cube in the middle of the loading screen, turned by hand — see
          `loadingCube.js`. Its size is the canvas's CSS size; the renderer follows it. */
       #loading-cube {
-        position: absolute; left: 50%; top: 50%; width: min(52vmin, 380px); height: min(52vmin, 380px);
+        position: absolute; left: 50%; top: 50%; width: min(70vmin, 506px); height: min(70vmin, 506px);
         cursor: grab; touch-action: none;
         /* Unseen and a little low until it can be drawn; it rises into place, and sinks
            back the same way once the load is done (`.in` is `loadingCube.js`'s). */
@@ -570,13 +576,17 @@
         .panel, .panel.is-open > * { transition-duration: .01ms; animation: none; opacity: 1; }
       }
     </style>
+    <!-- The page in the Paralives look, every rule scoped to html[data-look="paralives"]: linked
+         here rather than imported from the script, so it blocks the first paint instead of
+         arriving after the sketch chrome has shown. -->
+    <link rel="stylesheet" href="/src/paralivesUi.css" />
   </head>
   <body>
     <div id="intro">
       <h1><span class="first">Arash</span><span class="last">Goharrostami</span></h1>
       <div id="intro-text" class="sketch">
         <p>
-          Full-Stack Developer — web, backend and real-time services. Five years building
+          Full-Stack Developer — web, backend and real-time services. 7+ years building
           scalable products in TypeScript and Node.js. Tehran, Iran.
         </p>
         <p id="intro-hint">Drag to orbit · click anything on the desk to read about it</p>
@@ -604,7 +614,7 @@
       <div class="controls">
         <span class="level"><select class="sketch" data-level aria-label="The room's level"></select></span>
         <button class="nav-btn is-icon sketch" type="button" data-new aria-label="New game" title="New game">
-          <!-- `public/icons/refresh-2-svgrepo-com.svg`, inlined in the ink colour. -->
+          <!-- `tmp/originals/icons/refresh-2-svgrepo-com.svg`, inlined in the ink colour. -->
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M2.5 12C2.5 12.2761 2.72386 12.5 3 12.5C3.27614 12.5 3.5 12.2761 3.5 12H2.5ZM3.5 12C3.5 7.30558 7.30558 3.5 12 3.5V2.5C6.75329 2.5 2.5 6.75329 2.5 12H3.5ZM12 3.5C15.3367 3.5 18.2252 5.4225 19.6167 8.22252L20.5122 7.77748C18.9583 4.65062 15.7308 2.5 12 2.5V3.5Z" fill="currentColor"/>
             <path d="M20.4716 2.42157V8.07843H14.8147" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>

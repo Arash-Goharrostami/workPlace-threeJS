@@ -17,7 +17,7 @@ export const PROFILE = {
   name: 'Arash Goharrostami',
   role: 'Full-Stack Developer',
   blurb:
-    'Full-Stack Developer — web, backend and real-time services. Five years building ' +
+    'Full-Stack Developer — web, backend and real-time services. 7+ years building ' +
     'scalable products in TypeScript and Node.js. Tehran, Iran.',
   email: 'arash.goharrostami@gmail.com',
 };
@@ -25,15 +25,17 @@ export const PROFILE = {
 /** The name the browser saves the CV under — the PDF is built from the sheet (`pdf.js`). */
 export const CV_FILENAME = 'Arash-Goharrostami-CV.pdf';
 
-/** The pool the pad's notes are drawn from — one line each, as they would be jotted. */
+/**
+ * The pool the pad's notes are drawn from — one line each, as they would be jotted.
+ * The pad is about the room itself: what is in it and what it does.
+ */
 const JOTS = [
-  'why does the socket count spike at 03:00?',
-  'p95 is the number that matters, not the mean',
-  'the cache is lying. verify TTLs',
-  'types first, then the feature',
-  'backup the home server. actually do it',
-  'guitar — 20 min, no excuses',
-  'idea: draw the desk in three.js',
+  '40 models on one desk, most of them clickable',
+  'the guitar really plays: drag across the strings',
+  'Stockfish is told to play badly. it still wins',
+  'the loading cube solves itself as the room loads',
+  'every screen here is a canvas, drawn by hand',
+  'switch to dark: the lamp and the moon take over',
 ];
 
 /** How many lines land on the pad, and how many of those are crossed off. */
@@ -41,20 +43,28 @@ const JOT_COUNT = 3;
 const JOT_DONE = [1, 2];
 
 /**
- * What has been ticked off at this desk and what is next on it — drawn as boxes on the
- * pad (`checklist` in `screen.js`), the done ones ticked by hand.
+ * The room on the pad, as boxes (`checklist` in `screen.js`): what there is to try
+ * here and what it is built from (ticked by hand).
  */
 const CHECKLIST = [
-  { group: 'done', items: [
-    'API p95 under 200 ms at 1,000 req/s',
-    '10,000 WebSockets open on one node',
-    '1M+ RabbitMQ events a day, none lost',
-    'LPIC-3 — the whole Linux track',
+  { group: 'try', items: [
+    'play the guitar',
+    'a game of chess against Stockfish',
+    'turn the Rubik\'s cube',
+    'leaf through the magazine',
+    'music on the iPhone',
+    'read the CV on the tablet, download it as a PDF',
+    'light ↔ dark',
   ] },
-  { group: 'next', items: [
-    'this room at 60 fps on a mid-range phone',
-    'write up the 65% latency cut',
-    'a fix upstream to NestJS',
+  { group: 'built', ticked: true, items: [
+    'three.js + Vite, no framework',
+    '40 GLB models, Draco-compressed by its own shrink pipeline (the desk 5.57 MB → 77 KB)',
+    'one stylised shader for every surface; the theme fades without a recompile',
+    'TextEdit, Notes and Shortcuts drawn on canvases, scrolling on their own layer',
+    'cables built procedurally',
+    'Stockfish in a Web Worker, fetched only when you play',
+    'shadow and resolution tiers by device',
+    'the CV page and its PDF from one source',
   ] },
 ];
 
@@ -111,7 +121,7 @@ export const SECTIONS = {
       {
         kind: 'stats',
         cells: [
-          { label: 'Experience', value: '9+ years' },
+          { label: 'Experience', value: '7+ years' },
           { label: 'Based in', value: 'Tehran, IR' },
           { label: 'Focus', value: 'TypeScript' },
           { label: 'Status', value: 'Open', accent: true },
@@ -390,6 +400,9 @@ export const SECTIONS = {
     // The lid is a small panel read from a stride back — the portrait display's type
     // sizes land on it far too big. See `flow()` in `screen.js`.
     screenScale: 0.46,
+    // Half the monitor's size, so a canvas the monitor's size drew and uploaded twice
+    // the pixels the lid shows on every scroll step. See `paint()` in `screen.js`.
+    screenDensity: 0.7,
     eyebrow: 'Stack',
     title: 'Technical skills',
     blocks: [
@@ -765,10 +778,10 @@ export const SECTIONS = {
     // the flat slab it is.
     screen: true,
     // Handwritten — Caveat, from `public/fonts/`; `screen.js` loads it on first paint.
-    // A script face sets small for its size, so the type is a little larger than the
-    // tablet would otherwise get, and the page is meant to fill the glass.
+    // A script face sets small for its size; at 1.2 it filled the glass, at 0.95 the
+    // longer notes fit more to a line and the page scrolls instead.
     font: 'Caveat',
-    screenScale: 1.2,
+    screenScale: 0.95,
     // The same size on a phone: the pad is written at a size chosen to fill the glass,
     // and re-setting it larger there breaks the page. See `NARROW_TYPE` in `screen.js`.
     narrowType: 1,
@@ -779,24 +792,18 @@ export const SECTIONS = {
     screenRadius: 0.05,
     // A drawing app's tool bar along the bottom of the glass — see `drawToolbar()`.
     toolbar: 'draw',
+    // And its header along the top, naming the document — see `drawHeader()`.
+    appBar: 'This room',
     // Follows the theme, in the other Mac screens' light and dark (`SKETCH_PALETTES`).
     themed: true,
-    eyebrow: 'Writing',
-    title: 'Notes on systems',
+    eyebrow: 'This room',
+    title: 'Notes on this room',
     blocks: [
-      // What is jotted on the pad while sitting at the machine: a different handful
-      // each visit, a few of them crossed off. See `jots()` below.
+      // Things noticed about the room, jotted on the pad: a different handful each
+      // visit, a few of them crossed off. See `jots()` below.
       { kind: 'jots', items: jots() },
-      // Ticked and not yet: the numbers that were hit, and what the pad says is next.
+      // What to try here and what it is built from.
       { kind: 'checklist', groups: CHECKLIST },
-      { kind: 'heading', text: 'Drafts' },
-      {
-        kind: 'rows',
-        items: [
-          { title: 'Cutting API latency by 65% without a rewrite', href: '#' },
-          { title: 'Holding 10,000 sockets: lessons from live tracking', href: '#' },
-        ],
-      },
     ],
   },
 

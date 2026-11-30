@@ -1,6 +1,7 @@
 import { PROFILE, SECTIONS } from './content.js';
 import { PHONE, GITHUB, LINKEDIN } from './phoneApps.js';
 import { FONT, wrap } from './screen.js';
+import { forLook } from '../screenLook.js';
 
 /**
  * The whole CV on one sheet of A4, drawn to a canvas — the page the paper tablet on the
@@ -28,10 +29,13 @@ import { FONT, wrap } from './screen.js';
 export const PAGE_W = 1240;
 export const PAGE_H = 1754;
 
-const PAPER = '#f2efe8';
-const INK = '#1b1b1f';
-const INK_DIM = '#45494f';
-const RULE = '#c9c6bf';
+// The sheet's paper and ink, toned in the Paralives look (`forLook()`).
+const { PAPER, INK, INK_DIM, RULE } = forLook({
+  PAPER: '#f2efe8',
+  INK: '#1b1b1f',
+  INK_DIM: '#45494f',
+  RULE: '#c9c6bf',
+});
 
 /** How many of a role's bullet points make the sheet at full length. */
 const POINTS_PER_ROLE = 2;

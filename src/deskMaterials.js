@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { sketchObject, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 
 /**
  * The desk's paint, in the sketch theme: a flat mahogany top with a few darker grain
@@ -71,6 +72,8 @@ export function applyDeskMaterials(desk) {
   });
 
   sketchObject(desk, STYLE.desk);
+  // The Paralives look's grain is the shader's (`wood`): no canvas to draw it on.
+  if (currentLook() !== 'sketch') return null;
 
   // The top's flat paint, swapped for the same colour with its grain drawn on.
   const grained = grainMaterial(box);

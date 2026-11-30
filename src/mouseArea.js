@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
 import { buildFeltMat } from './deskMat.js';
+import { BASE } from './palette.js';
 
 /**
  * A small felt pad on the desktop with the Magic Mouse on it, ported from the
@@ -31,7 +32,10 @@ const PAD_DEPTH = 0.31;
 const PAD_X = -0.2;
 const PAD_Z = -67.5;
 
-/** The pad reads darker than the keyboard mat — a tint over the same felt. */
+/**
+ * In the sketch look the pad reads darker than the keyboard mat, a tint over the same
+ * felt; in the Paralives look it is a lighter grey of its own (`feltLight`).
+ */
 const PAD_TINT = 0x9a9aa0;
 
 /** Set down by hand like the mouse on it, so not quite square to the desk. */
@@ -73,7 +77,7 @@ export async function addMouseArea(parent, desk) {
   const deskBox = new THREE.Box3().setFromObject(desk);
   const centre = deskBox.getCenter(new THREE.Vector3());
 
-  const pad = buildFeltMat(PAD_WIDTH, PAD_DEPTH, PAD_TINT);
+  const pad = buildFeltMat(PAD_WIDTH, PAD_DEPTH, PAD_TINT, BASE.feltLight, { plain: true });
   pad.name = 'Mouse_mat';
   pad.scale.setScalar(SCALE);
   seat(parent, pad, new THREE.Vector3(centre.x + PAD_X, deskBox.max.y, PAD_Z));

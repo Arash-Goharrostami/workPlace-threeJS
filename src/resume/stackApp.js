@@ -1,8 +1,8 @@
 import { loadIcon } from './screen.js';
-import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
-import { screenPalette, SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { menuBarHeight, drawMenuBar, startClock, MAC_FONT } from '../desktop.js';
+import { screenPalette, wallpaperFor } from '../phoneScreen.js';
 import { currentTheme, onThemeChange } from '../theme.js';
-import { loadFace } from '../fonts.js';
+import { forLook, ACCENT } from '../screenLook.js';
 
 /**
  * The stack drawn as **Shortcuts.app** on the MacBook's lid instead of as a page of
@@ -25,8 +25,8 @@ import { loadFace } from '../fonts.js';
  * Each column scrolls on its own: the wheel moves whichever the pointer is over.
  *
  * Drawn in the sketch theme, as the phone's screen is (`phoneScreen.js`): flat cards in
- * the theme's fill with a black ink rim where macOS has liquid glass, the handwritten
- * face for every word, and light or dark by the room's theme (`theme.js`) — the dock's
+ * the theme's fill with a black ink rim where macOS has liquid glass, the Mac's system
+ * face for every word (`MAC_FONT`), and light or dark by the room's theme (`theme.js`) — the dock's
  * button repaints the lid along with the rest of the room. The desktop behind the window
  * is the phone's wallpaper (`drawWallpaper()`), the MacBook artwork it was drawn after,
  * in day or night colours; the menu bar is a see-through wash over it, as macOS's is.
@@ -61,7 +61,7 @@ const BEZEL = '#000000';
  * is the quietest type, `accent` the selected row's ink, `wash` the selected row's fill
  * and the open tile's, `badge` the plate behind a tile's mark.
  */
-const TONES = {
+const TONES = forLook({
   light: {
     chrome: '#f6f6f4',
     sidebar: '#f1f1ef',
@@ -93,7 +93,10 @@ const TONES = {
     badge: 'rgba(255, 255, 255, 0.08)',
     rail: 'rgba(243, 238, 226, 0.08)',
   },
-};
+}, {
+  light: { accent: ACCENT.light.accent, wash: ACCENT.light.accentTint.replace('0.12', '0.28') },
+  dark: { accent: ACCENT.dark.accent },
+});
 
 /** The look in force for this frame — set at the top of every `render()`. */
 let T = look();
@@ -102,8 +105,8 @@ function look(theme = currentTheme()) {
   return { ...screenPalette(theme), ...(TONES[theme] ?? TONES.light) };
 }
 
-/** The handwritten face, and how much larger it is set than the system face was: Caveat runs small. */
-const FONT = SCREEN_FONT;
+/** The Mac's system face (`MAC_FONT`), and how much larger than the page's type it is set. */
+const FONT = MAC_FONT;
 const TYPE = 1.18;
 
 /** How far down the lid the menu bar starts, as a share of its height: flush, the lid's edge cut it off. */
@@ -334,12 +337,35 @@ export function createStackApp(section, view) {
       return true;
     },
 
-    /** Lights a row under the pointer. Same contract as `select`. */
+    /**
+     * Notes the row or tile under the pointer. Nothing is drawn for those: `screen.js`
+     * lays the tint over them (`hoverRect()`), so a hover costs no redraw. The close
+     * button changes colour rather than tint, so it alone is drawn. Same contract as
+     * `select`.
+     */
     setHover(id) {
       if (id === hovered) return false;
+      const button = id === 'close' || hovered === 'close';
       hovered = id;
-      app.render();
+      if (button) app.render();
       return true;
+    },
+
+    /**
+     * Where the hovered row's or tile's tint goes, in canvas pixels, clipped to its
+     * column — none on the open group or tile, which are drawn in their own colours.
+     */
+    hoverRect() {
+      if (!hovered || hovered === selected || hovered === open || hovered === 'close') return null;
+      const sideRow = rows.find((r) => r.id === hovered);
+      const tile = sideRow ? null : tiles.find((t) => t.id === hovered);
+      const box = sideRow?.box ?? tile?.box;
+      if (!box) return null;
+      const column = sideRow ? side : grid;
+      const y = Math.max(box.y, column.y);
+      const bottom = Math.min(box.y + box.h, column.y + column.h);
+      if (bottom <= y) return null;
+      return { x: box.x, y, w: box.w, h: bottom - y, r: box.r, fill: T.hovered };
     },
   };
 
@@ -370,19 +396,12 @@ export function createStackApp(section, view) {
     y += rowH * 0.6;
 
     for (const group of groups) {
-      rows.push({ id: group.id, x: left, y, w, h: rowH });
+      const box = [left + pad * 0.45, y, w - pad * 0.9, rowH, rowH * 0.18];
+      rows.push({ id: group.id, x: left, y, w, h: rowH, box: { x: box[0], y: box[1], w: box[2], h: box[3], r: box[4] } });
 
+      // The hovered row's tint is laid over by `screen.js` (`hoverRect()`).
       const on = group.id === selected;
-      if (on || group.id === hovered) {
-        const box = [left + pad * 0.45, y, w - pad * 0.9, rowH, rowH * 0.18];
-        if (on) inked(ctx, ...box, T.wash, Math.max(1.5, view.width * 0.0014));
-        else {
-          ctx.beginPath();
-          ctx.roundRect(...box);
-          ctx.fillStyle = T.hovered;
-          ctx.fill();
-        }
-      }
+      if (on) inked(ctx, ...box, T.wash, Math.max(1.5, view.width * 0.0014));
 
       const ink = on ? T.accent : T.ink;
       const icon = group.icon ? loadIcon(group.icon, ink) : null;
@@ -463,18 +482,19 @@ export function createStackApp(section, view) {
       const x = left + pad + col * (tileW + gap);
       const ty = y + row * (tileH + gap);
       const id = `tile:${group.id}:${i}`;
-      tiles.push({ id, x, y: ty, w: tileW, h: tileH });
+      tiles.push({ id, x, y: ty, w: tileW, h: tileH, box: { x, y: ty, w: tileW, h: tileH, r: radius } });
 
       // A flat card with an inked edge, the phone's dock and player cards' look. The
-      // one under the pointer darkens a shade; the open one is washed in the accent
-      // and inked heavier, so it is clear which one the box is about.
+      // one under the pointer darkens a shade (laid over by `screen.js`); the open one
+      // is washed in the accent and inked heavier, so it is clear which one the box is
+      // about.
       const isOpen = id === open;
       const line = Math.max(1.5, w * 0.0024);
       inked(ctx, x, ty, tileW, tileH, radius, T.card, isOpen ? line * 1.9 : line);
-      if (isOpen || id === hovered) {
+      if (isOpen) {
         ctx.beginPath();
         ctx.roundRect(x, ty, tileW, tileH, radius);
-        ctx.fillStyle = isOpen ? T.wash : T.hovered;
+        ctx.fillStyle = T.wash;
         ctx.fill();
       }
 
@@ -695,19 +715,21 @@ export function createStackApp(section, view) {
   }
   preload();
   // The theme button repaints the lid at once, then again once its icons are in.
-  onThemeChange((theme) => {
+  const stopTheme = onThemeChange((theme) => {
     T = look(theme);
     app.repaint();
     preload();
   });
-  // The handwritten face cannot be waited for mid-paint; the first frame goes out in
-  // the fallback and this one redraws it in Caveat.
-  loadFace('Caveat').then(() => app.repaint());
 
   app.render();
   // The bar's clock. `repaint()` is the hook `screen.js` fills in with the one thing
   // this module has no business knowing about — flagging the texture.
-  startClock(() => app.repaint());
+  const stopClock = startClock(() => app.repaint());
+  /** The window is being replaced: its clock and listener stop, as in `notesApp.js`. */
+  app.dispose = () => {
+    stopClock();
+    stopTheme();
+  };
   return app;
 }
 

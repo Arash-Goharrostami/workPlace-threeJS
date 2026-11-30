@@ -1,0 +1,322 @@
+/*
+ * The page's chrome in the Paralives look (`docs/paralivesStyle.md`, "UI language"): laid
+ * over the sketch look's own rules in `index.html`, every rule here scoped to
+ * `html[data-look="paralives"]` (set by `look.js`), so in the sketch look none of it
+ * applies. Only how things look changes here — never their layout or what they do.
+ *
+ * The sketch draws its chrome as paper cards in black marker: a 2px pen outline, a hard
+ * ink shadow, wobbly corners, sticker-edged text, all in Caveat. Here the same chrome is
+ * cream cards with no outline, soft coloured shadows, true round corners and pills, a
+ * soft halo behind text set on the room, in Nunito; the accent is blue; and a button
+ * lifts under the pointer and squashes when pressed, on a soft spring.
+ *
+ * The colours are the palette's `--p-*` properties (`paletteCss()` in `palette.js`), whose
+ * light and dark values already switch with `html[data-theme]`.
+ */
+
+/* ------------------------------------------------------------------ 9b font */
+
+@font-face {
+  font-family: "Nunito";
+  src: url("/fonts/nunito.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------- 9a tokens */
+
+html[data-look="paralives"] {
+  --bg: var(--p-paper);
+  --card: var(--p-card);
+  --card-hover: var(--p-card-hover);
+  --panel: var(--p-card);
+  --chrome: rgba(var(--p-card-rgb), .94);
+  /* The pen is only a fill now — Start, a lit chord, the strong button. */
+  --pen: var(--p-accent);
+  --on-pen: var(--p-cream);
+  --ink: var(--p-ink);
+  --ink-dim: var(--p-ink-dim);
+  --ink-faint: var(--p-ink-faint);
+  --line: var(--p-cream-deep);
+  --line-soft: rgba(var(--p-ink-rgb), .08);
+  --accent: var(--p-accent);
+  --on-accent: var(--p-cream);
+  --accent-soft: rgba(var(--p-blue-rgb), .16);
+  --danger: var(--p-terracotta);
+  --halo: rgba(var(--p-paper-rgb), .9);
+  /* A soft spring: a small overshoot, then settled. */
+  --ease: cubic-bezier(.34, 1.4, .64, 1);
+  --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .16), 0 1px 3px rgba(var(--p-shadow-rgb), .12);
+  --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .22), 0 2px 6px rgba(var(--p-shadow-rgb), .14);
+  --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .18);
+  /* Text set straight on the room keeps a thin rim of the paper round each letter. Tight
+     on purpose: a wide glow (6px + 14px) spread into a grey haze over the blue-grey
+     wall and the text could not be read. */
+  --sticker: 0 0 1px var(--halo), 0 0 3px var(--halo);
+  --sticker-bold: 0 0 1px var(--halo), 0 0 4px var(--halo);
+}
+html[data-look="paralives"][data-theme="dark"] {
+  --pen: var(--p-accent);
+  --on-pen: var(--p-ink);
+  --accent: var(--p-accent);
+  --on-accent: var(--p-ink);
+  --line: rgba(var(--p-ink-rgb), .14);
+  --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .5), 0 1px 3px rgba(var(--p-shadow-rgb), .4);
+  --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .6), 0 2px 6px rgba(var(--p-shadow-rgb), .45);
+  --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .55);
+}
+
+/* Nunito, at the sizes a sans wants: Caveat ran a quarter larger, and needed a hairline
+   stroke round each glyph to hold together, which a sans does not. */
+html[data-look="paralives"] body {
+  font: 15px/1.55 "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-text-stroke: 0;
+}
+html[data-look="paralives"] :focus-visible {
+  outline: 3px solid rgba(var(--p-blue-rgb), .55);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- 9c buttons */
+
+/* The card every drawn thing wore: cream, round, softly shadowed, no outline. */
+html[data-look="paralives"] .sketch {
+  border: 0;
+  border-radius: 20px;
+  box-shadow: var(--soft-shadow);
+}
+html[data-look="paralives"] button.sketch,
+html[data-look="paralives"] select.sketch {
+  transition: transform .22s var(--ease), box-shadow .22s ease, background .2s ease, color .2s ease;
+}
+html[data-look="paralives"] button.sketch:hover,
+html[data-look="paralives"] select.sketch:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--lift-shadow);
+}
+html[data-look="paralives"] button.sketch:active,
+html[data-look="paralives"] select.sketch:active {
+  transform: scale(.96);
+  box-shadow: var(--press-shadow);
+}
+html[data-look="paralives"] .nav-btn { border-radius: 999px; font-size: 15px; font-weight: 600; }
+html[data-look="paralives"] .nav-btn.is-icon { border-radius: 50%; }
+
+html[data-look="paralives"] .btn {
+  border: 0;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: var(--soft-shadow);
+  transition: transform .22s var(--ease), box-shadow .22s ease, background .2s ease;
+}
+html[data-look="paralives"] .btn:hover { transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+html[data-look="paralives"] .btn:active { transform: scale(.96); box-shadow: var(--press-shadow); }
+html[data-look="paralives"] .btn-ghost { font-weight: 600; }
+
+/* ---------------------------------------------------------- 9d dock & menu */
+
+html[data-look="paralives"] #menu { border-radius: 20px; padding: 10px; }
+html[data-look="paralives"] .menu-item { border-radius: 14px; font-size: 15px; font-weight: 600; }
+html[data-look="paralives"] .menu-item:hover,
+html[data-look="paralives"] .menu-item:active { background: var(--accent-soft); }
+
+/* ------------------------------------------------------------- 9e panels */
+
+html[data-look="paralives"] .panel {
+  border-left: 0;
+  box-shadow: -10px 0 30px rgba(var(--p-shadow-rgb), .16);
+}
+html[data-look="paralives"] .panel::-webkit-scrollbar-thumb { background: rgba(var(--p-ink-rgb), .18); }
+html[data-look="paralives"] .panel-eyebrow { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+html[data-look="paralives"] .panel-title { font-size: 32px; font-weight: 800; letter-spacing: -.01em; }
+html[data-look="paralives"] .panel-text { font-size: 16px; }
+html[data-look="paralives"] .panel-intro,
+html[data-look="paralives"] .panel-footnote,
+html[data-look="paralives"] .panel-note { font-size: 15px; }
+
+html[data-look="paralives"] .stat-grid {
+  gap: 10px; background: none; border: 0;
+}
+html[data-look="paralives"] .stat-cell {
+  border-radius: 16px; background: rgba(var(--p-ink-rgb), .04);
+}
+html[data-look="paralives"] .stat-label { font-size: 13px; font-weight: 600; }
+html[data-look="paralives"] .stat-value { font-size: 16px; font-weight: 700; }
+
+html[data-look="paralives"] .timeline-item { border-left: 3px solid var(--accent-soft); border-radius: 2px; }
+html[data-look="paralives"] .timeline-date { font-size: 13px; font-weight: 700; }
+html[data-look="paralives"] .timeline-role { font-size: 17px; font-weight: 800; }
+html[data-look="paralives"] .timeline-org,
+html[data-look="paralives"] .timeline-list { font-size: 15px; }
+
+html[data-look="paralives"] .tag {
+  padding: 3px 11px; font-size: 13px; font-weight: 600;
+  border: 0; border-radius: 999px;
+}
+html[data-look="paralives"] .skill-group-title { font-size: 13px; font-weight: 700; }
+
+html[data-look="paralives"] .card {
+  border: 0; border-radius: 18px;
+  background: rgba(var(--p-ink-rgb), .04);
+}
+html[data-look="paralives"] .card-meta { font-size: 13px; font-weight: 700; }
+html[data-look="paralives"] .card-title { font-size: 16px; font-weight: 800; }
+html[data-look="paralives"] .card-desc { font-size: 15px; }
+
+html[data-look="paralives"] .row-list {
+  gap: 6px; background: none; border: 0;
+}
+html[data-look="paralives"] .row,
+html[data-look="paralives"] .meta-row {
+  border-radius: 14px; font-size: 15px;
+  background: rgba(var(--p-ink-rgb), .04);
+  transition: background .2s ease;
+}
+html[data-look="paralives"] .row-meta,
+html[data-look="paralives"] .meta-label { font-size: 13px; font-weight: 700; }
+html[data-look="paralives"] .meta-row.is-link:hover,
+html[data-look="paralives"] .row:hover { background: var(--accent-soft); }
+
+html[data-look="paralives"] .quote-card {
+  border-left: 0; border-radius: 18px;
+  background: var(--accent-soft);
+}
+html[data-look="paralives"] .quote-text { font-size: 16px; }
+html[data-look="paralives"] .quote-attrib { font-size: 13px; font-weight: 600; }
+
+/* ------------------------------------------------- 9f dialogs & the chess bar */
+
+html[data-look="paralives"] #ask {
+  border: 0; border-radius: 22px;
+  box-shadow: var(--lift-shadow);
+}
+html[data-look="paralives"] #ask p { font-size: 16px; }
+
+html[data-look="paralives"] #chess p { font-size: 16px; font-weight: 600; }
+html[data-look="paralives"] #chess select { font-size: 15px; font-weight: 600; }
+html[data-look="paralives"] #chess .level::after { border-width: 0 2px 2px 0; }
+
+html[data-look="paralives"] #chess-confirm { background: rgba(var(--p-shadow-rgb), .35); }
+html[data-look="paralives"] #chess-confirm > .sketch { border-radius: 22px; box-shadow: var(--lift-shadow); }
+html[data-look="paralives"] #chess-confirm p { font-size: 18px; font-weight: 800; }
+html[data-look="paralives"] #chess-confirm p.sub { font-size: 15px; }
+html[data-look="paralives"] #chess-confirm .nav-btn { font-size: 15px; }
+
+html[data-look="paralives"] #chord-bar .chord { font-size: 15px; font-weight: 700; transition: color .2s ease, background .25s ease, transform .22s var(--ease); }
+html[data-look="paralives"] #chord-bar .chord:active { transform: scale(.94); }
+
+/* ------------------------------------------------------ 9g intro & welcome */
+
+html[data-look="paralives"] #intro h1 { font-size: 40px; font-weight: 800; letter-spacing: -.01em; }
+html[data-look="paralives"] #intro h1 .first { font-size: 52px; }
+html[data-look="paralives"] #intro p { font-size: 16px; }
+html[data-look="paralives"] #intro-hint { font-size: 14px !important; }
+/* Set on the room with no card behind them, so in the strong inks: the paler ones
+   barely parted from the blue-grey wall. */
+html[data-look="paralives"] #intro p { color: var(--ink); }
+html[data-look="paralives"] #intro-hint { color: var(--ink-dim) !important; }
+/* By day the ink is dark and the wall behind it, in shadow from this side, a dark navy:
+   a blurred rim only fogs dark on dark. So the letters get a solid paper edge, a
+   sticker cut-out, drawn under the fill (`paint-order`) so their shape holds. The
+   night, light ink on the dark room, keeps its rim. */
+html[data-look="paralives"]:not([data-theme="dark"]) #intro h1 {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px var(--p-paper);
+  text-shadow: none;
+}
+html[data-look="paralives"]:not([data-theme="dark"]) #intro p {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.5px var(--p-paper);
+  text-shadow: none;
+}
+
+html[data-look="paralives"] #welcome { border-radius: 26px; }
+html[data-look="paralives"] #welcome-kicker { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+html[data-look="paralives"] #welcome-name { font-size: 28px; font-weight: 800; }
+html[data-look="paralives"] #welcome-blurb { font-size: 16px; }
+html[data-look="paralives"] #welcome-start {
+  border: 0; border-radius: 999px;
+  font-size: 16px; font-weight: 800;
+  box-shadow: var(--soft-shadow);
+  transition: transform .22s var(--ease), box-shadow .22s ease;
+}
+html[data-look="paralives"] #welcome-start:hover { transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+html[data-look="paralives"] #welcome-start:active { transform: scale(.96); box-shadow: var(--press-shadow); }
+
+html[data-look="paralives"] #overlay-text { font-size: 15px; font-weight: 600; }
+html[data-look="paralives"] #overlay.begin #overlay-text { font-size: 15px; }
+html[data-look="paralives"] #overlay.begin #overlay-text.grown { font-size: 16px; }
+/* The begin pill's sweep of light in a soft blue, as the sketch's was. */
+html[data-look="paralives"] #overlay.begin #overlay-text::after {
+  background: linear-gradient(115deg, transparent 38%, rgba(var(--p-blue-rgb), .1) 45%, rgba(var(--p-blue-rgb), .55) 50%, rgba(var(--p-blue-rgb), .1) 55%, transparent 62%);
+}
+
+@media (max-width: 760px) {
+  html[data-look="paralives"] #intro h1 { font-size: 40px; }
+  html[data-look="paralives"] #intro h1 .first { font-size: 54px; }
+  html[data-look="paralives"] body.orbiting #intro h1 .first,
+  html[data-look="paralives"] body.orbiting #intro h1 .last { font-size: 30px; }
+  html[data-look="paralives"] #intro-text p { font-size: 16px; }
+  html[data-look="paralives"] .menu-item { font-size: 16px; }
+  html[data-look="paralives"] .panel { border-top: 0; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(var(--p-shadow-rgb), .18); }
+  html[data-look="paralives"] .panel-title { font-size: 26px; }
+}
+
+/* ------------------------------------------------------- 10a the loading bar */
+
+/* A soft pill: a faint wash of the ink sunk into the paper, filled in blue. */
+html[data-look="paralives"] #bar-track {
+  height: 12px; padding: 0; border: 0;
+  background: rgba(var(--p-ink-rgb), .08);
+  box-shadow: inset 0 1px 3px rgba(var(--p-shadow-rgb), .18);
+}
+html[data-look="paralives"] #bar { background: var(--p-blue); }
+
+/* ---------------------------------------------------------------- 9h icons */
+
+/* The same line icons, drawn chunkier: CSS outranks the SVGs' stroke-width attribute,
+   and their caps and joins are already round. */
+html[data-look="paralives"] .nav-btn svg,
+html[data-look="paralives"] .menu-item svg { stroke-width: 2; }
+
+/* ---------------------------------------------------- 11c micro-animations */
+
+/* Small springs where the sketch look only appears: the menu sheet rises out of the
+   dock, a dialog pops up, a lit chord bounces, a block lifts a touch under the pointer.
+   All of it only for visitors who have not asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-look="paralives"] #menu {
+    transform: translateY(10px) scale(.96);
+    transform-origin: top left;
+    transition: opacity .2s ease, transform .35s var(--ease);
+  }
+  html[data-look="paralives"] #menu.is-open { transform: none; }
+
+  html[data-look="paralives"] .menu-item { transition: background .15s ease, transform .25s var(--ease); }
+  html[data-look="paralives"] .menu-item:hover { transform: translateX(2px); }
+
+  html[data-look="paralives"] #ask.is-open { animation: paralives-pop-centred .38s var(--ease) both; }
+  html[data-look="paralives"] #chess-confirm.is-open > .sketch { animation: paralives-pop .38s var(--ease) both; }
+
+  html[data-look="paralives"] #chord-bar .chord.is-on { animation: paralives-pop .3s var(--ease); }
+
+  html[data-look="paralives"] .tag,
+  html[data-look="paralives"] .card,
+  html[data-look="paralives"] .row { transition: transform .25s var(--ease), background .2s ease; }
+  html[data-look="paralives"] .tag:hover,
+  html[data-look="paralives"] .card:hover,
+  html[data-look="paralives"] .row:hover { transform: translateY(-1px); }
+
+  html[data-look="paralives"] #welcome { transition: transform .55s var(--ease), opacity .45s ease; }
+}
+
+/* A pop from a little under its size; the `#ask` card's version keeps its centring. */
+@keyframes paralives-pop {
+  from { opacity: 0; transform: scale(.92); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes paralives-pop-centred {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.92); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}

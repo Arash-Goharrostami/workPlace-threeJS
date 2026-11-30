@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
-import { sketchObject, printMaterial, STYLE } from './sketch.js';
+import { sketchObject, printMaterial, litPrint, STYLE } from './sketch.js';
 import { simplifyPieces } from './chess/simplify.js';
+import { tonePaint } from './style.js';
 
 /**
  * A wooden chess set standing on the desk, pieces in their opening ranks. Run
@@ -123,7 +124,10 @@ function printBoard(set) {
   const paint = board.material;
   // A box's top face runs u with +x and v against z, and a print's y runs down: the
   // print's x, y are the board's own x, z.
-  const top = printMaterial(STYLE.chess.squares, width, height, (ctx) => {
+  // On the Paralives look's ceramic the squares are toned (`tonePaint()`), printed into
+  // the board and lit with it (`litPrint()`).
+  const lit = Boolean(paint.userData.paralives);
+  const printed = printMaterial(lit ? tonePaint(STYLE.chess.squares) : STYLE.chess.squares, width, height, (ctx) => {
     const half = (width / 2) * GRID;
     const pitch = (half * 2) / 8;
     // The frame and the dark squares in one fill, the light squares cut out of it.
@@ -145,7 +149,8 @@ function printBoard(set) {
     }
     ctx.stroke();
   }, { fill: paint.color, finest: BOARD_FINEST });
-  top.name = paint.name;
+  printed.name = paint.name;
+  const top = lit ? litPrint(printed, paint) : printed;
   // BoxGeometry's groups: +x, −x, +y (the top), −y, +z, −z.
   board.material = [paint, paint, top, paint, paint, paint];
 }

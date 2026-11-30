@@ -1,12 +1,20 @@
 import * as THREE from 'three';
 import { sketchObject, STYLE } from './sketch.js';
 import { currentTheme, onThemeChange } from './theme.js';
+import { currentLook } from './look.js';
+import { BASE, paletteFor } from './palette.js';
+import { buildWindow } from './roomWindow.js';
 
 /**
- * The rest of the room's shell in the sketch theme — the window — and the shadows the
- * props cast on it. The walls and floor are painted by `wallMaterials.js` and
- * `floorMaterial.js`; this runs after them and after `dressSkirting()`, whose board is
- * filed under the window and is painted with it.
+ * The rest of the room's shell — the window — and the shadows the props cast on it.
+ * The walls and floor are painted by `wallMaterials.js` and `floorMaterial.js`; this
+ * runs after them and after `dressSkirting()`, whose board is filed under the window
+ * and is painted with it.
+ *
+ * The window is drawn in both looks (`look.js`), its pane in each look's colours: the
+ * sketch look keeps the model's own window, the Paralives look builds a new one in its
+ * place (`roomWindow.js`). The shadow overlays are the sketch look's only: the Paralives
+ * look's surfaces catch the real shadows themselves.
  */
 
 /** The window's pane, and the material the source gives it. */
@@ -19,6 +27,19 @@ const GLASS = 'glass';
 const PANE = {
   light: { tint: 'rgba(196, 222, 238, 0.42)', glint: 'rgba(255, 255, 255, 0.85)' },
   dark: { tint: 'rgba(22, 32, 62, 0.7)', glint: 'rgba(170, 190, 235, 0.22)' },
+};
+
+/** `hex` as a CSS colour at `alpha`. */
+const rgba = (hex, alpha) => `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
+
+/**
+ * The Paralives look's pane, from the palette: by day a clear, cool glass, the sky
+ * above paling toward the misty white low down, with white glints; at dusk the evening
+ * sky, the glints only just there. `tint` is the top of the pane and `low` its foot.
+ */
+const PANE_PARALIVES = {
+  light: { tint: rgba(paletteFor('light').skyLight, 0.45), low: rgba(BASE.cream, 0.45), glint: rgba(BASE.cream, 0.8) },
+  dark: { tint: rgba(paletteFor('dark').skyLight, 0.7), low: rgba(paletteFor('dark').skyLight, 0.7), glint: rgba(BASE.cream, 0.12) },
 };
 
 /**
@@ -40,6 +61,7 @@ export function sketchWindow(model) {
   // Glass this faint is left out of the drawing by `sketchObject()`; it is put back
   // below, as the drawn pane.
   sketchObject(win, STYLE.room);
+  if (currentLook() !== 'sketch' && buildWindow(win, paneMaterial)) return win;
 
   // The hidden pane keeps the source's material, which is how it is found.
   win.traverse((node) => {
@@ -65,18 +87,29 @@ function dressPane(mesh) {
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 
+  mesh.material = paneMaterial(size[across], size.y);
+  mesh.visible = true;
+  mesh.castShadow = false;
+}
+
+/**
+ * The glass for a pane `width` × `height`: the look's tint and glints on a canvas of the
+ * pane's own proportions, redrawn when the theme changes. Shared with `roomWindow.js`.
+ */
+export function paneMaterial(width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
-  canvas.height = Math.max(64, Math.round(256 * (size.y / (size[across] || 1))));
-  drawPane(canvas, currentTheme());
+  canvas.height = Math.max(64, Math.round(256 * (height / (width || 1))));
+  const panes = currentLook() === 'sketch' ? PANE : PANE_PARALIVES;
+  drawPane(canvas, panes[currentTheme()] ?? panes.light);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   onThemeChange((theme) => {
-    drawPane(canvas, theme);
+    drawPane(canvas, panes[theme] ?? panes.light);
     map.needsUpdate = true;
   });
 
-  mesh.material = new THREE.MeshBasicMaterial({
+  const material = new THREE.MeshBasicMaterial({
     name: GLASS,
     map,
     transparent: true,
@@ -84,19 +117,25 @@ function dressPane(mesh) {
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  mesh.material.userData.keepColor = true;
-  mesh.material.userData.sketch = true;
-  mesh.visible = true;
-  mesh.castShadow = false;
+  material.userData.keepColor = true;
+  material.userData.sketch = true;
+  return material;
 }
 
-/** The pane: a tint, two parallel glints leaning across its upper half. */
-function drawPane(canvas, theme) {
-  const pane = PANE[theme] ?? PANE.light;
+/** The pane: a tint (fading to `low` at its foot, if given), two glints leaning across its upper half. */
+function drawPane(canvas, pane) {
   const ctx = canvas.getContext('2d');
   const { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = pane.tint;
+  if (pane.low) {
+    // The texture is flipped onto the pane, so the canvas's top row is the pane's top.
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, pane.tint);
+    gradient.addColorStop(1, pane.low);
+    ctx.fillStyle = gradient;
+  } else {
+    ctx.fillStyle = pane.tint;
+  }
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = pane.glint;
   const band = (x, width) => {
@@ -110,6 +149,24 @@ function drawPane(canvas, theme) {
   };
   band(w * 0.55, w * 0.09);
   band(w * 0.72, w * 0.035);
+}
+
+/** The room's walls, which cast shadows in the Paralives look (`castWallShadows()`). */
+const WALLS = ['wall1', 'wall2'];
+
+/**
+ * Lets the walls cast shadows, in the Paralives look, where the surfaces catch real
+ * ones: `STYLE.room` keeps the whole shell from casting, so the sun, which comes in from
+ * the window's side, shone through the window wall as if it were not there. With the
+ * walls casting it comes in through the opening only. The floor still casts none —
+ * everything stands on it.
+ */
+export function castWallShadows(model) {
+  for (const name of WALLS) {
+    model.getObjectByName(name)?.traverse((node) => {
+      if (node.isMesh) node.castShadow = true;
+    });
+  }
 }
 
 /**

@@ -10,6 +10,8 @@
  */
 const FACES = {
   Caveat: 'fonts/caveat.woff2',
+  // The Paralives look's rounded sans, the one `paralivesUi.css` declares for the page.
+  Nunito: 'fonts/nunito.woff2',
 };
 const loaded = new Map();
 

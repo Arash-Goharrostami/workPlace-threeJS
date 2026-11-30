@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { sketchObject, STYLE } from './sketch.js';
+import { recipe } from './materialRecipes.js';
+import { BASE } from './palette.js';
 
 /**
  * The felt desk mat the keyboard sits on, ported from WorkDesk3D's
@@ -145,11 +147,15 @@ function findKeyboardTray(desk) {
  * Builds a felt mat of the given size, at the authored (metre) scale, drawn in the
  * sketch theme: flat charcoal felt, inked at its edge (`STYLE.desk`). `tint` multiplies
  * the felt's colour, so a second mat — the mouse's — can read darker than the first.
+ * In the Paralives look it is grey felt (`felt`), tinted the same way, or
+ * `paralivesColour` as it is when one is given (the mouse mat, lighter than the first).
+ * `plain` draws it with no felt grain and keeps it out of its own shadow, whose acne
+ * striped the thin slab under the low key light (the mouse mat).
  *
  * It used to be drawn as felt — clouds and 46,000 fibre strokes on three canvases, for
  * colour, roughness and bump — which flat paint has no use for.
  */
-export function buildFeltMat(width, depth, tint = 0xffffff) {
+export function buildFeltMat(width, depth, tint = 0xffffff, paralivesColour = null, { plain = false } = {}) {
   const root = new THREE.Group();
   root.name = 'Felt_mat';
 
@@ -195,9 +201,19 @@ export function buildFeltMat(width, depth, tint = 0xffffff) {
   const mesh = new THREE.Mesh(geometry, feltMaterial);
   mesh.name = 'felt mat';
   mesh.receiveShadow = true;
-  mesh.castShadow = true;
+  mesh.castShadow = !plain;
   root.add(mesh);
 
-  sketchObject(root, { fill: felt.getHex(), fills: {} });
+  const greyFelt = paralivesColour === null
+    ? new THREE.Color(BASE.felt).multiply(new THREE.Color(tint))
+    : new THREE.Color(paralivesColour);
+  sketchObject(root, {
+    fill: felt.getHex(),
+    fills: {},
+    paralives: {
+      parts: { mat_felt: recipe('felt', { color: greyFelt.getHex(), ...(plain && { grain: null }) }) },
+      ...(plain && { castShadow: false }),
+    },
+  });
   return root;
 }

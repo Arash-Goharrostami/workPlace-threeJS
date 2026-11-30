@@ -2,7 +2,19 @@ import * as THREE from 'three';
 import { loadGLB, useRenderer } from './gltfLoader.js';
 import { cubeSound } from './cubeSound.js';
 import { sketchObject, STYLE } from './sketch.js';
+import { currentLook } from './look.js';
 import { createSketchOutline } from './sketchOutline.js';
+import { useRenderLook } from './renderLook.js';
+import { paletteFor } from './palette.js';
+import { currentTheme, onThemeChange } from './theme.js';
+
+/**
+ * The cube's own light in the Paralives look, where its material takes light (the
+ * sketch's flat paint does not, and needs none): a sky-over-ground fill in the palette's
+ * day or evening colours, and a key from the upper left front in a neutral cool white
+ * in both themes — the lamp's warm colour turned the silver tiles yellow.
+ */
+const CUBE_LIGHT = { fill: 1.1, key: 1.6, from: [-3, 4, 6], color: 0xf2f4f8 };
 
 /**
  * The mirror cube in the middle of the loading screen: scrambled the moment it is in,
@@ -21,8 +33,12 @@ import { createSketchOutline } from './sketchOutline.js';
  * module, so there is one instance.
  */
 const MODEL_URL = 'models/rubiksCube.glb';
-/** How much of the canvas the cube's bounding sphere fills. */
-const FILL = 0.8;
+/**
+ * How much of the canvas the cube's bounding sphere fills. The sphere is the solved
+ * cube's; scrambled, a mirror cube's pieces stand out past it and the near corners grow
+ * with the perspective, so this leaves them room (at 0.8 they ran off the canvas).
+ */
+const FILL = 0.6;
 /** Radians of turn per pixel of drag. */
 const DRAG_RATE = 0.008;
 /** How fast a flick's spin dies away — the share of it left after a second. */
@@ -89,9 +105,28 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // The ink, without the night pass: the lamp that lights the room at night is not here.
-  const outline = createSketchOutline(renderer, { night: false });
+  // The Paralives look draws none, and is tone mapped and lit as the room is.
+  const sketchLook = currentLook() === 'sketch';
+  const outline = sketchLook ? createSketchOutline(renderer, { night: false }) : null;
 
   const scene = new THREE.Scene();
+  if (!sketchLook) {
+    useRenderLook(renderer);
+    const hemi = new THREE.HemisphereLight();
+    const key = new THREE.DirectionalLight();
+    key.position.set(...CUBE_LIGHT.from);
+    scene.add(hemi, key);
+    const light = (theme) => {
+      const palette = paletteFor(theme);
+      hemi.color.set(palette.skyLight);
+      hemi.groundColor.set(palette.groundLight);
+      hemi.intensity = CUBE_LIGHT.fill;
+      key.color.set(CUBE_LIGHT.color);
+      key.intensity = CUBE_LIGHT.key;
+    };
+    light(currentTheme());
+    onThemeChange(light);
+  }
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   camera.position.set(0, 0, 10);
 
@@ -271,7 +306,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
       spin.y *= k;
     }
     renderer.render(scene, camera);
-    outline.render(scene, camera);
+    outline?.render(scene, camera);
   };
 
   loadGLB(MODEL_URL).then((gltf) => {
@@ -298,7 +333,8 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
       console.warn('[loading cube] no Mirror_Cube node — the cube will not turn');
       giveUpNow();
     }
-    // Silver tiles on a charcoal core, as on the desk.
+    // Silver tiles on a charcoal core, as on the desk (in the Paralives look, warm silver
+    // on cocoa, lit by the cube's own light above).
     sketchObject(model, STYLE.cube);
     // Centred on its own middle and sized off its bounding sphere, so it fills the
     // canvas the same however the source happened to be placed and scaled. The offset
@@ -359,7 +395,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onUp);
     cubeSound.stop();
-    outline.target.dispose();
+    outline?.target.dispose();
     scene.traverse((node) => {
       node.geometry?.dispose();
       const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];

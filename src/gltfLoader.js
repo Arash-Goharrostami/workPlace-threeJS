@@ -1,6 +1,7 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { PHONE } from './quality.js';
 
 /**
  * One loader for every GLB in the scene, and one copy of the Draco decoder.
@@ -20,6 +21,12 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 /** Where `npm run apple` installs three's Draco decoder. */
 const DECODER_PATH = 'draco/';
 
+/**
+ * Decoder workers on a phone. Three starts up to four, each with a wasm heap of its
+ * own, and the props are decoded one after another anyway (`loadModel.js`).
+ */
+const PHONE_DRACO_WORKERS = 1;
+
 /** Where `npm run apple` installs three's Basis transcoder, for KTX2 textures. */
 const TRANSCODER_PATH = 'basis/';
 
@@ -29,7 +36,9 @@ let ktx2 = null;
 function shared() {
   if (!loader) {
     loader = new GLTFLoader();
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath(DECODER_PATH));
+    const draco = new DRACOLoader().setDecoderPath(DECODER_PATH);
+    if (PHONE) draco.setWorkerLimit(PHONE_DRACO_WORKERS);
+    loader.setDRACOLoader(draco);
     if (ktx2) loader.setKTX2Loader(ktx2);
   }
   return loader;
@@ -60,15 +69,42 @@ export function useRenderer(renderer) {
  */
 export function loadGLB(url, onProgress) {
   const bytes = prefetched.get(url);
-  if (!bytes) return shared().loadAsync(url, onProgress);
+  if (!bytes) return fetchGLB(url, onProgress);
   // Parsed from the prefetched bytes, once: a URL loaded again after that goes back
   // through `loadAsync`, so every caller gets a scene and materials of its own.
   prefetched.delete(url);
   const path = url.slice(0, url.lastIndexOf('/') + 1);
   return bytes.then(
     (buffer) => shared().parseAsync(buffer, path),
-    () => shared().loadAsync(url, onProgress),
+    () => fetchGLB(url, onProgress),
   );
+}
+
+/** How long a failed download waits before its one retry, in ms. */
+const RETRY_MS = 1000;
+
+/**
+ * `loadAsync`, tried a second time if the download itself failed. On a phone's data
+ * connection one request in a hundred is dropped, and the room's own model failing
+ * meant the error card and a reload. A model that arrived and would not parse is not
+ * retried — it would fail the same way.
+ */
+function fetchGLB(url, onProgress) {
+  return shared().loadAsync(url, onProgress).catch((error) => {
+    if (!isNetworkError(error)) throw error;
+    console.warn(`[gltf] ${url} failed to download, trying once more:`, error);
+    return new Promise((resolve) => setTimeout(resolve, RETRY_MS))
+      .then(() => shared().loadAsync(url, onProgress));
+  });
+}
+
+/**
+ * Whether `loadAsync` failed fetching rather than parsing: three's FileLoader rejects
+ * with an error carrying the `response` for a bad status, and with the browser's own
+ * when the request never completed (Safari's "Load failed", Chrome's "Failed to fetch").
+ */
+function isNetworkError(error) {
+  return Boolean(error?.response) || /failed to fetch|load failed|network/i.test(error?.message ?? '');
 }
 
 /** URL → the promise of its bytes, for a model asked for ahead of its load. */

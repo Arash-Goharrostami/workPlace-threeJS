@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { SCREEN_FONT } from './phoneScreen.js';
+import { SCREEN_FONT, SCREEN_FACE, TEXT_SCALE } from './phoneScreen.js';
 import { loadFace } from './fonts.js';
+import { currentLook } from './look.js';
+import { createParalivesMaterial } from './paralivesMaterial.js';
 
 /**
  * The covers of the four real books in `books.js`, drawn the way the room is: each in
- * its own flat colours, its title handwritten (Caveat, like the phone's screen) in the
+ * its own flat colours, its title in the phone's screen face (Caveat; Nunito in the Paralives look) in the
  * cover's own lettering colour over an ink outline, and one simple shape that says
  * which book it is — the IELTS book's purple corner, Legendary's spade, Daisy Darker's
  * sea and rocks, the Python book's laptop. They replace the photographs the model used
@@ -84,7 +86,10 @@ const covers = new Map();
 export function coverMaterial(name) {
   const spec = COVERS[name];
   if (!spec) return null;
-  if (covers.has(name)) return covers.get(name);
+  // One per look: the lab draws the same book in both side by side.
+  const look = currentLook();
+  const key = `${look}:${name}`;
+  if (covers.has(key)) return covers.get(key);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -97,13 +102,16 @@ export function coverMaterial(name) {
     texture.needsUpdate = true;
   };
   paint();
-  loadFace('Caveat').then(paint);
+  loadFace(SCREEN_FACE).then(paint);
 
-  // Lit by nothing but itself, at its own colours, like the sketch theme's paint.
-  const material = new THREE.MeshBasicMaterial({ name, map: texture, toneMapped: false });
+  // Lit by nothing but itself, at its own colours, like the sketch theme's paint; in the
+  // Paralives look, printed paper lit with the room.
+  const material = look === 'sketch'
+    ? new THREE.MeshBasicMaterial({ name, map: texture, toneMapped: false })
+    : createParalivesMaterial('paper', { name, map: texture, color: 0xffffff });
   material.userData.keepColor = true;
-  material.userData.sketch = true;
-  covers.set(name, material);
+  material.userData.sketch = look === 'sketch';
+  covers.set(key, material);
   return material;
 }
 
@@ -136,7 +144,7 @@ function drawCover(ctx, spec) {
 
 /** A line of handwriting at shares (`u`, `v`) of `f`, `size` px, outlined in ink. */
 function words(ctx, f, text, u, v, size, colour) {
-  ctx.font = `700 ${size}px ${SCREEN_FONT}`;
+  ctx.font = `700 ${size * TEXT_SCALE}px ${SCREEN_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const x = f.x + u * f.w;

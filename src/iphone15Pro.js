@@ -3,7 +3,7 @@ import { maxAnisotropy } from './textures.js';
 import { loadGLB } from './gltfLoader.js';
 import { buildPhonePlayer, glassPanel } from './phonePlayer.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { drawWallpaper, drawAppIcon, drawStatus, screenPalette, SCREEN_FONT } from './phoneScreen.js';
+import { drawWallpaper, drawAppIcon, drawStatus, screenPalette, SCREEN_FONT, SCREEN_FACE, TEXT_SCALE } from './phoneScreen.js';
 import { loadFace } from './fonts.js';
 import { onThemeChange } from './theme.js';
 
@@ -345,8 +345,8 @@ export async function buildIphone15Pro() {
     canvas.width = 512;
     canvas.height = 128;
     const c = canvas.getContext('2d');
-    // Caveat runs small against a sans at the same size.
-    const px = 74;
+    // Caveat runs small against a sans at the same size (`TEXT_SCALE`).
+    const px = 74 * TEXT_SCALE;
     const tex = new THREE.CanvasTexture(canvas);
     // In the theme's ink, flat: on a painted wallpaper a label needs no shadow to read.
     const paint = () => {
@@ -425,7 +425,7 @@ export async function buildIphone15Pro() {
 
     const paint = () => {
       c.clearRect(0, 0, canvas.width, canvas.height);
-      c.font = `${weight} ${px}px ${TEXT_FONT}`;
+      c.font = `${weight} ${px * TEXT_SCALE}px ${TEXT_FONT}`;
       c.textAlign = align;
       c.textBaseline = 'middle';
       // In the theme's ink, flat: the painted wallpaper is calm enough not to need
@@ -540,8 +540,8 @@ export async function buildIphone15Pro() {
     for (const paint of repaints) paint();
   };
   onThemeChange(repaint);
-  // The text is first drawn before the handwritten face is in: drawn again once it is.
-  loadFace('Caveat').then(repaint);
+  // The text is first drawn before the screen's face is in: drawn again once it is.
+  loadFace(SCREEN_FACE).then(repaint);
 
   return root;
 }

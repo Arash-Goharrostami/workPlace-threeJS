@@ -50,7 +50,7 @@ export async function addWallOutlet(parent, wall, floor) {
     node.receiveShadow = true;
   });
   // Drawn in the sketch theme: the white plate and its black sockets, flat and inked.
-  sketchObject(outlet, STYLE.own);
+  sketchObject(outlet, STYLE.outlet);
 
   // Parented before measuring: the model root carries an offset of its own, so a
   // box taken while the outlet is still detached would be in the wrong frame.

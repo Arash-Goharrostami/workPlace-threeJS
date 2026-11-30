@@ -10,6 +10,8 @@
     <link rel="preload" href="models/rubiksCube.glb" as="fetch" fetchpriority="high" crossorigin />
     <link rel="preload" href="draco/draco_decoder.wasm" as="fetch" fetchpriority="high" crossorigin />
     <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- The Paralives look's rounded sans, which its chrome is set in. -->
+    <link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin />
     <!-- The theme on <html> before the first paint, as index.html sets it. -->
     <script>
       (function () {
@@ -21,6 +23,10 @@
         document.documentElement.dataset.theme = theme;
       })();
     </script>
+    <!-- The look on <html> before the first paint (`src/look.js`), filled in by `vite.config.js`. -->
+    <!-- look -->
+    <!-- The Paralives palette (`src/palette.js`), filled in by `vite.config.js`. -->
+    <!-- palette -->
     <style>
       /* The tokens index.html sets, so the two pages read as one site: the room's paper,
          the cards laid on it and the black ink they are drawn in. */
@@ -116,6 +122,10 @@
         -webkit-text-stroke: 0;
       }
     </style>
+    <!-- The page in the Paralives look, every rule scoped to html[data-look="paralives"]: linked
+         here rather than imported from the script, so it blocks the first paint instead of
+         arriving after the sketch chrome has shown. -->
+    <link rel="stylesheet" href="/src/paralivesError.css" />
     <!-- With no script there is no cube and no arrival: everything is simply there. -->
     <noscript><style>#copy > *, #back { opacity: 1 !important; transform: none !important; }</style></noscript>
   </head>

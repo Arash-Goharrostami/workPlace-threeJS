@@ -92,6 +92,8 @@ export async function addUsbCable({ parent, name, route, ends = [] }) {
     radius: CABLE_RADIUS,
     material: new THREE.MeshStandardMaterial({ name: `${name}_flex`, ...CABLE_SPEC }),
     parent,
+    // White in the Paralives look too, where `STYLE.cord` would paint it cocoa.
+    style: STYLE.usbCord,
   });
   parent.add(cable);
 

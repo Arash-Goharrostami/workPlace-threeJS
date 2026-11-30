@@ -1,9 +1,10 @@
 import { blocks, withLook, loadIconsFor, SCALE, BEZEL } from './screen.js';
-import { SCREEN_FONT, wallpaperFor } from '../phoneScreen.js';
+import { wallpaperFor } from '../phoneScreen.js';
 import { currentTheme, onThemeChange } from '../theme.js';
-import { loadFace } from '../fonts.js';
-import { menuBarHeight, drawMenuBar, startClock } from '../desktop.js';
+import { menuBarHeight, drawMenuBar, startClock, MAC_FONT } from '../desktop.js';
 import { FLIGHT_MS, RETURN_MS } from './flight.js';
+import { forLook, ACCENT } from '../screenLook.js';
+import { makeCanvas, releaseCanvas } from '../canvasCompat.js';
 
 /**
  * A section drawn as **Notes.app** instead of as one long page: a sidebar down the left
@@ -61,9 +62,10 @@ const ROW = 0.115;
  * The window's tones per theme, in the MacBook's style (`stackApp.js`), so the two
  * screens read as one Mac: Notes' own greys on a dark room, bright neutrals on a light
  * one, and a soft line rather than the room's black ink. `palette` is what the note's
- * blocks are drawn in (`withLook()` in `screen.js`): flat cards in place of glass.
+ * blocks are drawn in (`withLook()` in `screen.js`): flat cards in place of glass. In
+ * the Paralives look its colours are toned and the accent is blue (`forLook()`).
  */
-const TONES = {
+const TONES = forLook({
   light: {
     chrome: '#f6f6f4',
     sidebar: '#f1f1ef',
@@ -119,15 +121,35 @@ const TONES = {
       flat: true,
     },
   },
-};
+}, {
+  light: { accent: ACCENT.light.accent, selected: ACCENT.light.accentTint.replace('0.12', '0.28'), palette: ACCENT.light },
+  dark: { accent: ACCENT.dark.accent, palette: ACCENT.dark },
+});
 
 /** The look in force for this frame — set at the top of every `render()`. */
 const look = () => TONES[currentTheme()] ?? TONES.light;
 let T = look();
 
-/** The handwritten face the MacBook's window is set in, and how much larger: Caveat runs small. */
-const FONT = SCREEN_FONT;
+/** The Mac's system face (`MAC_FONT`), and how much larger than the page's type it is set. */
+const FONT = MAC_FONT;
 const TYPE = 1.18;
+
+/**
+ * How much smaller than `TYPE` the window's content is set — the sidebar's list and the note itself. `TYPE` was
+ * sized for Caveat, which runs small; the system face runs large, and the menu bar,
+ * title bar and toolbar keep `TYPE` while the copy is brought back down by this.
+ */
+const BODY = 0.85;
+
+/**
+ * The layers (`layers()`): how much of its column's width each leaves to the scroll
+ * rail on the right (`rail()` draws in the last 2%), the window's corner radius it stops
+ * short of at the bottom, as a share of the canvas's width, and the tallest copy it takes
+ * — a texture any desktop GPU can hold.
+ */
+const RAIL_SHARE = 0.02;
+const CORNER = 0.009;
+const MAX_LAYER = 16384;
 
 /** The traffic lights, in their order across the corner. */
 const LIGHTS = ['#ff5f57', '#febc2e', '#28c840'];
@@ -175,6 +197,20 @@ export function createNotesApp(section, view) {
   /** Also filled by `render()`, and read by `scroll()` — each column's own geometry. */
   let pane = { x: 0, y: 0, w: 0, h: 0, span: 0 };
   let side = { x: 0, y: 0, w: 0, h: 0, span: 0 };
+  /**
+   * The open note's laid-out copy and its scale, when it is shown on a layer of its own
+   * (`layers()`) rather than drawn into the pane. Filled by `render()`.
+   */
+  let shown = null;
+  /**
+   * The list laid out full-length on a canvas of its own (`listCopyFor()`), kept until
+   * the selection, the theme or the column changes; and the same copy while it is shown
+   * on its layer, scrolled by the texture rather than drawn into the column on every
+   * wheel step, which redrew and sent the whole screen each frame. Null while the
+   * column is drawn into instead.
+   */
+  let listCopy = null;
+  let listShown = null;
   /**
    * The phone layout — see `NARROW_WINDOW`. Switched by `index.js` when the section is
    * opened on a narrow screen and back when it closes, so the display shows the
@@ -252,7 +288,8 @@ export function createNotesApp(section, view) {
       drawPane(ctx, e);
       // The list is drawn all the way down — it narrows with its column — but only a
       // settled full-screen window has rows to click.
-      if (sideW > 0) drawSidebar(ctx);
+      listShown = null;
+      if (sideW > 0) drawSidebar(ctx, e);
       if (narrow) rows = [];
       drawTitleBar(ctx, left, winW, top, barH, sideW, e);
 
@@ -301,7 +338,8 @@ export function createNotesApp(section, view) {
       const now = Math.min(span, Math.max(0, was + delta));
       if (overSidebar) sideScroll = now;
       else scroll = now;
-      if (now !== was) app.render();
+      // A column on its layer moves without a redraw (`layers()`).
+      if (now !== was && !(overSidebar ? listShown : shown)) app.render();
       return true;
     },
 
@@ -318,7 +356,7 @@ export function createNotesApp(section, view) {
         duration: on ? FLIGHT_MS : RETURN_MS,
       };
       compact = on;
-      laid.clear();
+      dropLaid();
       scroll = 0;
       sideScroll = 0;
 
@@ -340,7 +378,7 @@ export function createNotesApp(section, view) {
      * its glyph slots empty, and a repaint alone would show that same pane again.
      */
     invalidate() {
-      laid.clear();
+      dropLaid();
     },
 
     /** Back to the first note, at its top — where opening the section should land. */
@@ -364,7 +402,9 @@ export function createNotesApp(section, view) {
       // Inside the column first: a row scrolled up under the title bar is still in
       // `rows`, and without this it could be clicked straight through the chrome.
       if (x < side.x || x > side.x + side.w || y < side.y || y > side.y + side.h) return null;
-      return rows.find((row) => y >= row.y && y <= row.y + row.h)?.id ?? null;
+      // Rows are kept down the list, not down the screen: the list can have scrolled on
+      // its layer since they were laid out.
+      return rows.find((row) => y >= rowTop(row) && y <= rowTop(row) + row.h)?.id ?? null;
     },
 
     /** Opens a note. Returns whether anything changed, so a no-op costs no redraw. */
@@ -376,29 +416,130 @@ export function createNotesApp(section, view) {
       return true;
     },
 
-    /** Lights a row under the pointer. Same contract as `select`. */
+    /**
+     * Notes the row under the pointer. Nothing is drawn: `screen.js` lays the tint over
+     * it (`hoverRect()`), so a hover costs no redraw. Same contract as `select`.
+     */
     setHover(id) {
       if (id === hovered) return false;
       hovered = id;
-      app.render();
       return true;
+    },
+
+    /** Where the hovered row's tint goes, in canvas pixels — none on the selected row. */
+    hoverRect() {
+      const row = hovered && hovered !== selected ? rows.find((r) => r.id === hovered) : null;
+      if (!row) return null;
+      const pad = side.w * 0.075;
+      // Clipped to the column, as the row itself is.
+      const y = Math.max(rowTop(row), side.y);
+      const bottom = Math.min(rowTop(row) + row.h, side.y + side.h);
+      if (bottom <= y) return null;
+      return { x: side.x + pad * 0.4, y, w: side.w - pad * 0.8, h: bottom - y, r: row.h * 0.14, fill: T.hovered };
+    },
+
+    /**
+     * The open note's copy and the list's, for `screen.js` to show each on a plane of its
+     * own over its column once `layered` is set: the laid-out canvas, the part of the
+     * screen it covers, and which of its rows and columns show there. Scrolling either
+     * then moves that plane's texture and draws nothing. Short of the rail on the right,
+     * which stays on the screen, and of the window's rounded corner at the bottom. An
+     * entry is null when its column is drawn into the screen instead — the phone layout,
+     * a change of shape in flight.
+     */
+    layers() {
+      const note = shown && (() => {
+        const { page, scale } = shown;
+        const at = Math.min(scroll, pane.span);
+        const rect = { x: pane.x, y: pane.y, w: pane.w * (1 - RAIL_SHARE), h: pane.h - view.width * CORNER };
+        return { canvas: page, rect, top: at / scale, rows: rect.h / scale, cols: rect.w / scale };
+      })();
+      const list = listShown && (() => {
+        const rect = { x: side.x, y: side.y, w: side.w * (1 - RAIL_SHARE), h: side.h - view.width * CORNER };
+        return { canvas: listShown, rect, top: Math.min(sideScroll, side.span), rows: rect.h, cols: rect.w };
+      })();
+      return [note || null, list || null];
     },
   };
 
+  /** Where a row is down the screen now: rows are kept down the list (`drawList()`). */
+  function rowTop(row) {
+    return side.y - sideScroll + row.y;
+  }
+
   /**
-   * The list of notes, with their groups' headers folded in as they come.
+   * The list column. Settled, it is cut from the list's own full-length copy
+   * (`listCopyFor()`) — or left empty for that copy's layer, once `layered` is set —
+   * so a scroll is a blit or a texture's offset, not a re-layout. While the window is
+   * changing shape it is drawn straight in, narrowing with its column.
+   */
+  function drawSidebar(ctx, e) {
+    const { x: left, y: top, w, h } = side;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, w, h);
+    ctx.clip();
+
+    let listH;
+    if (e === 0) {
+      const copy = listCopyFor(w);
+      rows = copy.rows;
+      listH = copy.listH;
+      listShown = app.layered && copy.height <= MAX_LAYER ? copy : null;
+    } else {
+      ({ rows, height: listH } = drawList(ctx, left, top - sideScroll, w, true));
+    }
+    // How far the list runs past the column, measured off where it actually ended —
+    // the headers make it something no count of rows would give.
+    side.span = Math.max(0, Math.floor(listH - h));
+    sideScroll = Math.min(sideScroll, side.span);
+    if (e === 0 && !listShown) ctx.drawImage(listCopy, 0, sideScroll, listCopy.width, h, left, top, listCopy.width, h);
+    rail(ctx, left + w, top, h, side.span, sideScroll, h + side.span, w);
+
+    ctx.restore();
+  }
+
+  /**
+   * The list laid out full-length onto a canvas of its own, its rows with it, and kept
+   * until the selection, the theme or the column's width or height changes.
+   */
+  function listCopyFor(w) {
+    const width = Math.ceil(w);
+    const theme = currentTheme();
+    const tall = Math.ceil(side.h);
+    if (listCopy && listCopy.width === width && listCopy.theme === theme && listCopy.selected === selected && listCopy.tall === tall) {
+      return listCopy;
+    }
+    const measure = document.createElement('canvas').getContext('2d');
+    const { height: listH } = drawList(measure, 0, 0, width, false);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = Math.max(tall, Math.ceil(listH));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return canvas;
+    ctx.fillStyle = T.sidebar;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    canvas.rows = drawList(ctx, 0, 0, width, true).rows;
+    Object.assign(canvas, { listH, theme, selected, tall });
+    listCopy = canvas;
+    return canvas;
+  }
+
+  /**
+   * The list of notes, with their groups' headers folded in as they come, from `y0`
+   * down a column `w` wide at `left`. Returns the rows, each `y` down from `y0`, and the
+   * list's whole height; with `paint` false it only measures.
    *
    * A row is a fixed share of the window rather than a share of what is left over, so
    * the type stays the size it was drawn at however many notes there are — the list
    * scrolls when they stop fitting, which is what the column is clipped for.
    */
-  function drawSidebar(ctx) {
-    rows = [];
-
-    const { x: left, y: top, w, h } = side;
+  function drawList(ctx, left, y0, w, paint) {
+    const drawn = [];
     const u = w;
     const pad = u * 0.075;
-    const rowH = view.height * ROW;
+    const rowH = view.height * ROW * BODY;
     const gap = rowH * 0.2;
     // A group header is a label over a rule, and the three gaps around it are set
     // rather than derived: the air *above* the label is what says the list has moved
@@ -408,13 +549,8 @@ export function createNotesApp(section, view) {
     const LABEL = rowH * 0.32;
     const BELOW = rowH * 0.14;
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left, top, w, h);
-    ctx.clip();
-
     ctx.textBaseline = 'top';
-    let y = top + pad * 0.4 - sideScroll;
+    let y = y0 + pad * 0.4;
     let group = null;
 
     for (const note of notes) {
@@ -424,61 +560,62 @@ export function createNotesApp(section, view) {
         // to be separated from.
         if (group !== notes[0].group) y += ABOVE;
 
-        ctx.font = `700 ${rowH * 0.25 * TYPE}px ${FONT}`;
-        ctx.fillStyle = T.ink;
-        ctx.fillText(group, left + pad, y);
+        if (paint) {
+          ctx.font = `700 ${rowH * 0.25 * TYPE}px ${FONT}`;
+          ctx.fillStyle = T.ink;
+          ctx.fillText(group, left + pad, y);
+        }
         y += LABEL;
 
-        ctx.fillStyle = T.line;
-        ctx.fillRect(left + pad, y, w - pad * 2, Math.max(1, u * 0.003));
+        if (paint) {
+          ctx.fillStyle = T.line;
+          ctx.fillRect(left + pad, y, w - pad * 2, Math.max(1, u * 0.003));
+        }
         y += BELOW;
       }
 
       // Kept whatever the scroll is: `hitTest()` reads these, and a row above or below
       // the column is one the pointer cannot be over anyway — it clips to `side`.
-      rows.push({ id: note.id, x: left, y, w, h: rowH });
+      drawn.push({ id: note.id, y: y - y0, h: rowH });
 
-      if (note.id === selected || note.id === hovered) {
-        ctx.beginPath();
-        ctx.roundRect(left + pad * 0.4, y, w - pad * 0.8, rowH, rowH * 0.14);
-        ctx.fillStyle = note.id === selected ? T.selected : T.hovered;
-        ctx.fill();
+      if (paint) {
+        // The hovered row's tint is laid over by `screen.js` (`hoverRect()`).
+        if (note.id === selected) {
+          ctx.beginPath();
+          ctx.roundRect(left + pad * 0.4, y, w - pad * 0.8, rowH, rowH * 0.14);
+          ctx.fillStyle = T.selected;
+          ctx.fill();
+        }
+
+        let ty = y + rowH * 0.18;
+        ctx.font = `600 ${rowH * 0.2 * TYPE}px ${FONT}`;
+        ctx.fillStyle = T.ink;
+        ctx.fillText(clip(ctx, note.title, w - pad * 2), left + pad, ty);
+        ty += rowH * 0.28;
+
+        // The date in full ink and the snippet dimmed behind it, on one line — Notes puts
+        // when it was written before what it says.
+        ctx.font = `400 ${rowH * 0.17 * TYPE}px ${FONT}`;
+        const date = `${note.date}  `;
+        ctx.fillStyle = T.ink;
+        ctx.fillText(date, left + pad, ty);
+        const dateW = ctx.measureText(date).width;
+        ctx.fillStyle = T.faint;
+        ctx.fillText(clip(ctx, note.snippet, w - pad * 2 - dateW), left + pad + dateW, ty);
+        ty += rowH * 0.25;
+
+        // The folder line, the way Notes names the one a note lives in.
+        const mark = rowH * 0.145;
+        folderMark(ctx, left + pad, ty + mark * 0.45, mark);
+        ctx.font = `400 ${rowH * 0.155 * TYPE}px ${FONT}`;
+        ctx.fillStyle = T.faint;
+        ctx.fillText(note.group, left + pad + mark * 1.5, ty);
       }
-
-      let ty = y + rowH * 0.18;
-      ctx.font = `600 ${rowH * 0.2 * TYPE}px ${FONT}`;
-      ctx.fillStyle = T.ink;
-      ctx.fillText(clip(ctx, note.title, w - pad * 2), left + pad, ty);
-      ty += rowH * 0.28;
-
-      // The date in full ink and the snippet dimmed behind it, on one line — Notes puts
-      // when it was written before what it says.
-      ctx.font = `400 ${rowH * 0.17 * TYPE}px ${FONT}`;
-      const date = `${note.date}  `;
-      ctx.fillStyle = T.ink;
-      ctx.fillText(date, left + pad, ty);
-      const dateW = ctx.measureText(date).width;
-      ctx.fillStyle = T.faint;
-      ctx.fillText(clip(ctx, note.snippet, w - pad * 2 - dateW), left + pad + dateW, ty);
-      ty += rowH * 0.25;
-
-      // The folder line, the way Notes names the one a note lives in.
-      const mark = rowH * 0.145;
-      folderMark(ctx, left + pad, ty + mark * 0.45, mark);
-      ctx.font = `400 ${rowH * 0.155 * TYPE}px ${FONT}`;
-      ctx.fillStyle = T.faint;
-      ctx.fillText(note.group, left + pad + mark * 1.5, ty);
 
       y += rowH + gap;
     }
 
-    // How far the list runs past the column, measured off where it actually ended —
-    // the headers make it something no count of rows would give.
-    side.span = Math.max(0, Math.floor(y + sideScroll + pad * 0.4 - (top + h)));
-    sideScroll = Math.min(sideScroll, side.span);
-    rail(ctx, left + w, top, h, side.span, sideScroll, h + side.span, w);
-
-    ctx.restore();
+    return { rows: drawn, height: y - y0 + pad * 0.4 };
   }
 
   /**
@@ -494,6 +631,7 @@ export function createNotesApp(section, view) {
     const note = compact
       ? { id: ALL, blocks: section.blocks }
       : notes.find((n) => n.id === selected);
+    shown = null;
     if (!note) return;
 
     const W = view.width;
@@ -507,15 +645,18 @@ export function createNotesApp(section, view) {
     pane.span = span;
     laid.get(note.id).span = span;
     const at = Math.min(scroll, span);
+    // Settled and full-screen, the copy goes on its own layer and the pane is left
+    // empty under it; a copy taller than a texture can be is drawn here as before.
+    shown = app.layered && !anim && !compact && page.height <= MAX_LAYER ? { page, scale } : null;
 
     ctx.save();
     ctx.beginPath();
     ctx.rect(pane.x, pane.y, pane.w, pane.h);
     ctx.clip();
     const srcH = pane.h / scale;
-    ctx.drawImage(page, 0, at / scale, page.width, srcH, pane.x, pane.y, pane.w, pane.h);
+    if (!shown) ctx.drawImage(page, 0, at / scale, page.width, srcH, pane.x, pane.y, pane.w, pane.h);
 
-    if (!anim) rail(ctx, pane.x + pane.w, pane.y, pane.h, span, at, page.height, pane.w);
+    if (!anim) rail(ctx, pane.x + pane.w, pane.y, pane.h, span, at, page.height * scale, pane.w);
     ctx.restore();
   }
 
@@ -529,12 +670,14 @@ export function createNotesApp(section, view) {
     const W = Math.floor(width);
     const theme = currentTheme();
     const cached = laid.get(note.id);
-    if (cached && cached.width === W && cached.theme === theme) return cached;
+    // By the width it was laid out at, not the canvas's: a copy `makeCanvas()` shrank
+    // is narrower than that, and would otherwise be laid out again on every draw.
+    if (cached && cached.laidWidth === W && cached.theme === theme) return cached;
 
     // Type is sized off the pane, not off the panel: the column is under three quarters
     // of the screen, and copy set for the full width lands in it too large. The phone
     // column is narrower still and read filling the viewport, so it gets a bigger share.
-    const u = W * (section.screenScale ?? 1) * (note.id === ALL ? NARROW_TYPE : 1.25) * TYPE;
+    const u = W * (section.screenScale ?? 1) * (note.id === ALL ? NARROW_TYPE : 1.25) * TYPE * BODY;
     const style = { palette: T.palette, face: FONT };
     const pad = u * SCALE.pad;
 
@@ -545,17 +688,21 @@ export function createNotesApp(section, view) {
       Math.ceil(withLook(style, () => blocks(measure, note.blocks, pad, pad * 0.8, W, u, false)) + pad)
     );
 
-    const canvas = document.createElement('canvas');
-    canvas.width = W;
-    canvas.height = height;
+    // Shrunk as a whole where it would pass what iOS will back (`makeCanvas()`): the
+    // pane reads its scale off the canvas's width, so a smaller copy is only drawn up.
+    const { canvas, scale: fit } = makeCanvas(W, height);
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = T.pane;
-    ctx.fillRect(0, 0, W, height);
-    ctx.textBaseline = 'top';
-    withLook(style, () => blocks(ctx, note.blocks, pad, pad * 0.8, W, u, true));
+    if (ctx) {
+      ctx.scale(fit, fit);
+      ctx.fillStyle = T.pane;
+      ctx.fillRect(0, 0, W, height);
+      ctx.textBaseline = 'top';
+      withLook(style, () => blocks(ctx, note.blocks, pad, pad * 0.8, W, u, true));
+    }
 
     canvas.span = 0;
     canvas.theme = theme;
+    canvas.laidWidth = W;
     laid.set(note.id, canvas);
     return canvas;
   }
@@ -604,35 +751,60 @@ export function createNotesApp(section, view) {
   // Crossing the breakpoint changes the window's shape and the column's width, and a
   // pane is laid out once at a width — so every kept one goes, and the next draw
   // re-lays it. `screen.js` repaints the screen itself on the same change.
-  NARROW.addEventListener('change', () => {
-    laid.clear();
+  const onNarrow = () => {
+    dropLaid();
     scroll = 0;
     sideScroll = 0;
-  });
+  };
+  NARROW.addEventListener('change', onNarrow);
   // The bar's clock. `repaint()` is the hook `screen.js` fills in with the one thing
   // this module has no business knowing about — flagging the texture — and stays a
   // no-op until it does.
-  startClock(() => app.repaint());
+  const stopClock = startClock(() => app.repaint());
 
   /** The palette the note's chips are drawn in, so `screen.js` loads their icons in its inks. */
   app.palette = () => look().palette;
 
   // The theme button repaints the window at once — every kept pane was laid out in the
   // other palette — and again once the chips' icons are in, in their new ink.
-  onThemeChange(() => {
-    laid.clear();
+  const stopTheme = onThemeChange(() => {
+    dropLaid();
     app.repaint();
     loadIconsFor(section, look().palette)?.then(() => {
-      laid.clear();
+      dropLaid();
       app.repaint();
     });
   });
-  // The handwritten face, which a canvas cannot wait for: drawn again once it is in.
-  loadFace('Caveat').then(() => {
+
+  /**
+   * Lets every kept pane and the list's copy go, so the next draw lays them out again.
+   * Their pixels are freed a moment later rather than now: a layer may still be showing
+   * one until the repaint that replaces it has run (`releaseCanvas()` says why at all).
+   */
+  function dropLaid() {
+    const old = [...laid.values(), listCopy];
     laid.clear();
-    app.repaint();
-  });
+    listCopy = null;
+    releaseSoon(old);
+  }
+
+  /**
+   * The window is being replaced (`screen.js` paints the screen afresh): its clock and
+   * listeners stop, and its kept copies are let go. Without this every old window went
+   * on laying out its panes again on each theme switch, for a screen no one could see.
+   */
+  app.dispose = () => {
+    stopClock();
+    stopTheme();
+    NARROW.removeEventListener('change', onNarrow);
+    dropLaid();
+  };
   return app;
+}
+
+/** Frees `canvases` two frames from now, once nothing can still be showing them. */
+function releaseSoon(canvases) {
+  requestAnimationFrame(() => requestAnimationFrame(() => canvases.forEach(releaseCanvas)));
 }
 
 /**

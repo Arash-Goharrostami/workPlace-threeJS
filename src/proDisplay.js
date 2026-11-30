@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { materialsOf } from './materials.js';
-import { sketchObject, print, printMaterial, onQuad, STYLE } from './sketch.js';
+import { sketchObject, print, printMaterial, litPrint, onQuad, STYLE } from './sketch.js';
 
 /**
  * The two Apple Pro Display XDRs: the main one on the monitor riser, and a second
@@ -321,8 +321,10 @@ function printArmFaces(bar, half, r) {
   // The caps' UVs run from -width/2 to width/2 across and -r to r up: onto 0…1.
   const toField = new THREE.Matrix3().set(1 / width, 0, 0.5, 0, 1 / height, 0.5, 0, 0, 1);
   // The screw's ring and head are 3 mm apart, so its lines stay finer than that.
-  const faces = printMaterial(`#${bar.material.color.getHexString()}`, width, height, draw, { toField, finest: 0.08 });
-  faces.name = bar.material.name;
+  const printed = printMaterial(`#${bar.material.color.getHexString()}`, width, height, draw, { toField, finest: 0.08 });
+  printed.name = bar.material.name;
+  // On the Paralives look's silver the caps' print is lit with it (`litPrint()`).
+  const faces = bar.material.userData.paralives ? litPrint(printed, bar.material) : printed;
   // ExtrudeGeometry's groups: 0 the caps, 1 the sides.
   bar.material = [faces, bar.material];
 }

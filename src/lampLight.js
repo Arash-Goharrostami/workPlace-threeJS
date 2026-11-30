@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { QUALITY, TIER } from './quality.js';
 import { currentTheme, onThemeChange } from './theme.js';
 import { NIGHT } from './sketchOutline.js';
+import { currentLook } from './look.js';
+import { DARK } from './palette.js';
+import { fade, FADE_MS } from './fade.js';
 
 /**
  * The room's light at night: the BenQ ScreenBar over the main display (`screenbar.js`).
@@ -26,7 +29,40 @@ import { NIGHT } from './sketchOutline.js';
  *
  * All of it is shown in the dark theme only. The lights, the pool and the glow hang
  * off the bar, so they move with the display; the shadow plane covers the whole desk.
+ *
+ * In the Paralives look (`look.js`) the room's own material takes light and shadow, so
+ * of the above only the real parts are kept: the spot lights — the evening's light, in
+ * the palette's lamp colour and stronger (`EVENING`) — the glow strip, and the reflector,
+ * which glows. The painted pool and the shadow-only copies would draw the light and the
+ * shadows a second time, and are left out. The lamp fades in and out with the theme
+ * (`fade.js`) as the room's own light does.
  */
+
+/** The Paralives look's lamp: drawn by the material, not painted. */
+const PARALIVES = currentLook() !== 'sketch';
+
+/**
+ * The Paralives look's lamp: its one light's colour and strength on the desk where it is
+ * aimed, its half-angle and the softness of its edge, how far it reaches (cm; it fades
+ * smoothly to nothing there), how fast it weakens with distance, and the reflector's
+ * glow. Full on the desk, and spilling past the desk's front onto the floor, weaker the
+ * further it goes. Seen from the bar, the desk top hides the floor out to about a metre
+ * past its front edge, so that is the desk's shadow, and the floor beyond — the chair,
+ * the rug — is ~2.3 m off: the reach, decay and cone are set so it gets about a
+ * fifth of the desk's light there, fading out past the chair. A tenth was enough on
+ * the terracotta rug; on the dark grey one (`rug`) it no longer showed.
+ */
+const EVENING = { color: DARK.lampLight, intensity: 1.7, cone: 0.85, penumbra: 0.6, reach: 360, decay: 0.75, reflector: DARK.lampLight };
+
+/**
+ * The strength that gives `EVENING.intensity` at the light's aim: with `decay` a light
+ * weakens with distance, so it is scaled by how far its target is.
+ */
+function eveningStrength(light) {
+  const from = light.getWorldPosition(new THREE.Vector3());
+  const to = light.target.getWorldPosition(new THREE.Vector3());
+  return EVENING.intensity * from.distanceTo(to) ** EVENING.decay;
+}
 
 /** How many lights stand for the line, spaced evenly along the reflector. */
 const LIGHTS = 3;
@@ -40,9 +76,11 @@ const SHADOW_SHARE = 0.55;
 
 /**
  * A weak device draws one light, in the middle of the bar, casting the whole shadow: one
- * shadow map instead of three, for a harder shadow edge and the same night.
+ * shadow map instead of three, for a harder shadow edge and the same night. So does the
+ * Paralives look on every device: its lights stay in the scene by day too (see
+ * `fadeTheme()`), so each one is paid for at every pixel all the time.
  */
-const COUNT = TIER === 'low' ? 1 : LIGHTS;
+const COUNT = TIER === 'low' || PARALIVES ? 1 : LIGHTS;
 const SHARE = COUNT === 1 ? 1 : SHADOW_SHARE;
 
 /** The beam's half-angle and the softness of its edge (0–1). */
@@ -100,7 +138,15 @@ export function aimLamp(model) {
   const both = new THREE.Box3();
   for (const mat of mats) both.union(new THREE.Box3().setFromObject(mat));
   const centre = both.getCenter(new THREE.Vector3());
-  for (const light of lights) light.target.position.copy(local(light.getWorldPosition(new THREE.Vector3()).x, centre.y, centre.z));
+  for (const light of lights) {
+    light.target.position.copy(local(light.getWorldPosition(new THREE.Vector3()).x, centre.y, centre.z));
+    if (!PARALIVES) continue;
+    // A new aim is a new distance: keep the desk as bright, and the fade where it stands.
+    holder.updateMatrixWorld(true);
+    const strength = eveningStrength(light);
+    light.intensity *= strength / light.userData.strength;
+    light.userData.strength = strength;
+  }
   NIGHT.aim.copy(local(centre.x, centre.y, centre.z));
 
   // A pool on each mat, at its own height, in place of the first one.
@@ -112,6 +158,8 @@ export function aimLamp(model) {
     lamp_.pool = null;
   }
   for (const mat of mats) {
+    // The Paralives look's lights draw their own pools, and its mats take the shadows.
+    if (PARALIVES) continue;
     const box = new THREE.Box3().setFromObject(mat);
     const size = box.getSize(new THREE.Vector3());
     const at = box.getCenter(new THREE.Vector3());
@@ -160,7 +208,9 @@ export function addLampLight(model, bar, deskBox, environment) {
   const mapSize = Math.max(512, QUALITY.shadowMap / 2);
   for (let i = 0; i < COUNT; i++) {
     const x = lamp.min.x + width * (i + 0.5) / COUNT;
-    const light = new THREE.SpotLight(WARM, 0.5, 0, CONE, PENUMBRA, 0);
+    const light = PARALIVES
+      ? new THREE.SpotLight(EVENING.color, 0, EVENING.reach, EVENING.cone, EVENING.penumbra, EVENING.decay)
+      : new THREE.SpotLight(WARM, 0.5, 0, CONE, PENUMBRA, 0);
     light.name = `Lamp_light_${i + 1}`;
     light.position.copy(local(x, lamp.min.y - DROP, (lamp.min.z + front) / 2));
     light.castShadow = true;
@@ -169,9 +219,11 @@ export function addLampLight(model, bar, deskBox, environment) {
     light.shadow.bias = -0.0005;
     light.shadow.normalBias = 0.02;
     light.shadow.camera.near = 1;
-    light.shadow.camera.far = 250;
+    light.shadow.camera.far = PARALIVES ? EVENING.reach : 250;
     light.target.position.copy(local(x, top, front + REACH));
     holder.add(light, light.target);
+    holder.updateMatrixWorld(true);
+    light.userData.strength = eveningStrength(light);
     lights.push(light);
   }
 
@@ -180,7 +232,8 @@ export function addLampLight(model, bar, deskBox, environment) {
   const pool = flatPlane(poolW, POOL_DEPTH, poolCanvas(96), THREE.NormalBlending);
   pool.name = 'Lamp_pool';
   pool.position.copy(local(centreX, floorY, front + POOL_DEPTH / 2));
-  holder.add(pool);
+  // The Paralives look's lights draw their own pool.
+  if (!PARALIVES) holder.add(pool);
 
   // The glow strip, hanging just under the bar's front edge and facing the room — the
   // underside itself is hidden from anywhere a visitor looks.
@@ -213,8 +266,41 @@ export function addLampLight(model, bar, deskBox, environment) {
     if (reflector) reflector.material.color.set(night ? LIT_REFLECTOR : dayReflector);
     environment.refreshShadows();
   }
-  useTheme(currentTheme());
-  onThemeChange(useTheme);
+
+  // The Paralives look: the lights, the glow strip and the reflector's glow faded in and
+  // out (the first time snapped). The holder stays shown by day with its light at 0:
+  // hiding it changes the scene's count of lights, and three then recompiles every
+  // material's shader — the long stall the theme switch used to have.
+  const glowMaterial = glow.material;
+  const glowOpacity = glowMaterial.opacity;
+  const reflectorGlow = new THREE.Color(EVENING.reflector);
+  let lit = 0;
+  let stopFade = null;
+  let first = true;
+  function fadeTheme(theme) {
+    const night = theme === 'dark';
+    NIGHT.on = night;
+    const set = (amount) => {
+      lit = amount;
+      for (const light of lights) light.intensity = light.userData.strength * amount;
+      glowMaterial.opacity = glowOpacity * amount;
+      reflector?.material.emissive?.copy(reflectorGlow).multiplyScalar(amount);
+    };
+    stopFade?.();
+    if (first) {
+      first = false;
+      holder.visible = true;
+      set(night ? 1 : 0);
+      environment.refreshShadows();
+      return;
+    }
+    const from = lit;
+    stopFade = fade(FADE_MS, (t) => set(from + ((night ? 1 : 0) - from) * t));
+  }
+
+  const apply = PARALIVES ? fadeTheme : useTheme;
+  apply(currentTheme());
+  onThemeChange(apply);
 
   return holder;
 }
@@ -227,6 +313,8 @@ export function addLampLight(model, bar, deskBox, environment) {
  * to land on — a plane over the desk's box hung its shadows in the air past the edge.
  */
 export function shadeAtNight(object) {
+  // The Paralives look's surfaces take the lamp's shadows themselves.
+  if (PARALIVES) return;
   const meshes = [];
   object.traverse((node) => {
     if (node.isMesh && !node.userData.overlay) meshes.push(node);

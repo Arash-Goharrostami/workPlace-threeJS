@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { loadDisplay, turnPanelPortrait } from '../proDisplay.js';
 import { loadChessSet } from '../chessSet.js';
+import { loadCandle } from '../candle.js';
+import { loadSolderingKit } from '../solderingKit.js';
+import { loadTelescope } from '../telescope.js';
 import { buildIphone15Pro } from '../iphone15Pro.js';
 import { loadChair } from '../replaceChair.js';
 import { loadMacPro } from '../macPro.js';
@@ -10,7 +13,6 @@ import { loadMacbook } from '../macbook.js';
 import { loadAirPodsMax } from '../airpodsMax.js';
 import { loadScreenbar } from '../screenbar.js';
 import { loadIpad, loadPencil, loadWatch } from '../deskApple.js';
-import { addPenDisplay } from '../penDisplay.js';
 import { addPaperTablet } from '../paperTablet.js';
 import { addBooks } from '../books.js';
 import { addBooksSet } from '../booksSet.js';
@@ -21,7 +23,7 @@ import { clearProps } from '../clearProps.js';
 import { applyWallMaterials } from '../wallMaterials.js';
 import { applyFloorMaterial } from '../floorMaterial.js';
 import { dressSkirting } from '../skirting.js';
-import { sketchWindow, addRoomShadows } from '../roomSketch.js';
+import { sketchWindow, addRoomShadows, castWallShadows } from '../roomSketch.js';
 import { addBlind } from '../blind.js';
 import { replaceDesks } from '../replaceDesks.js';
 import { addDeskAccessories } from '../deskAccessories.js';
@@ -29,7 +31,6 @@ import { addDeskMat } from '../deskMat.js';
 import { addRubiksCube } from '../rubiksCube.js';
 import { addFigurines } from '../figurines.js';
 import { addBlenderMug } from '../blenderMug.js';
-import { addDumbbells } from '../dumbbells.js';
 import { addPeripherals } from '../peripherals.js';
 import { addMouseArea } from '../mouseArea.js';
 import { buildFeltMat } from '../deskMat.js';
@@ -42,14 +43,17 @@ import { addWallLamp } from '../wallLamp.js';
 import { addStickyNotes } from '../stickyNotes.js';
 import { addCarpet } from '../carpet.js';
 import { buildHomePodMini } from '../homePodMini.js';
+import { buildRecipeBoard } from './recipeBoard.js';
+import { currentLook } from '../look.js';
 
 /**
  * What the lab (`lab.html`) can show, one at a time. Each entry builds its object under
  * `parent` the way the room does, minus the room: no riser to stand on, no hand-set
  * placement. The lab centres and frames whatever comes back.
  *
- * A prop that is being moved to the sketch theme gets its entry here first, so its look
- * is worked out on its own before it goes into the room.
+ * A prop that is being moved to the Paralives look (`docs/paralivesTheme.md`) gets its
+ * entry here first, so its look is worked out on its own, beside the sketch look it
+ * replaces ("Compare looks"), before it goes into the room.
  */
 export const OBJECTS = [
   {
@@ -70,6 +74,21 @@ export const OBJECTS = [
     id: 'chess',
     label: 'Chess set',
     load: (parent) => loadChessSet(parent),
+  },
+  {
+    id: 'candle',
+    label: 'Candle',
+    load: (parent) => loadCandle(parent),
+  },
+  {
+    id: 'solderingKit',
+    label: 'Soldering kit',
+    load: (parent) => loadSolderingKit(parent),
+  },
+  {
+    id: 'telescope',
+    label: 'Telescope',
+    load: (parent) => loadTelescope(parent),
   },
   {
     id: 'iphone',
@@ -150,13 +169,6 @@ export const OBJECTS = [
   // The props below stand where the room puts them, at its own world coordinates, so
   // their entries return nothing and the lab frames the whole stage around them.
   {
-    id: 'penDisplay',
-    label: 'Pen display',
-    async load(parent) {
-      await addPenDisplay(parent);
-    },
-  },
-  {
     id: 'paperTablet',
     label: 'Paper tablet',
     async load(parent) {
@@ -209,8 +221,10 @@ export const OBJECTS = [
       applyWallMaterials(room);
       applyFloorMaterial(room);
       dressSkirting(room);
+      // As `loadModel.js` does: the drawn shadows are the sketch look's only.
       sketchWindow(room);
-      addRoomShadows(room);
+      if (currentLook() === 'sketch') addRoomShadows(room);
+      else castWallShadows(room);
       await addBlind(room);
       return room;
     },
@@ -254,11 +268,6 @@ export const OBJECTS = [
     id: 'mug',
     label: 'Blender mug',
     load: (parent) => addBlenderMug(parent),
-  },
-  {
-    id: 'dumbbells',
-    label: 'Dumbbells',
-    load: (parent) => addDumbbells(parent),
   },
   {
     id: 'peripherals',
@@ -331,6 +340,11 @@ export const OBJECTS = [
     label: 'Rug',
     // Laid off the chair and the desk's front edge: stand-ins for those and the floor.
     load: (parent) => addCarpet(parent, stand(60, 100, 60, 0, 50), stand(600, 2, 600, 0, -1), stand(200, 75, 80, -80, 37)),
+  },
+  {
+    id: 'recipes',
+    label: 'Material recipes',
+    load: (parent) => buildRecipeBoard(parent),
   },
 ];
 

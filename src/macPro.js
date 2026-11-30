@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
-import { sketchObject, printMaterial, STYLE } from './sketch.js';
+import { sketchObject, printMaterial, litPrint, STYLE } from './sketch.js';
 
 /**
  * A Mac Pro tower on the floor beside the open box under the desk's right-hand
@@ -105,10 +105,15 @@ export async function loadMacPro() {
   // drew as a dashed line otherwise, and the flush logo gets its outline.
   sketchObject(tower, STYLE.macPro, { hide: INTERNALS, creasesOnly: true });
 
+  // On the Paralives look's silver the cell's hole is drawn into it and lit with it
+  // (`litPrint()`); still held at any distance, still both sides.
   let cell = null;
   tower.traverse((node) => {
     if (!node.isMesh || node.material.name !== LATTICE) return;
-    cell ??= latticeCell(cellSize(node.geometry));
+    if (!cell) {
+      const printed = latticeCell(cellSize(node.geometry));
+      cell = node.material.userData.paralives ? litPrint(printed, node.material) : printed;
+    }
     node.material = cell;
   });
   return tower;

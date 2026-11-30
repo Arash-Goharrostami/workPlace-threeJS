@@ -49,6 +49,9 @@ const NOTES = [
 /** How far the note stands off the glass, so it never z-fights with it. */
 const STANDOFF = 0.15;
 
+/** How strongly a note glows in its own colour in the Paralives look (0–1). */
+const SELF_LIGHT = 0.35;
+
 const INK = '#2b2b33';
 const FACE = 'Caveat';
 
@@ -125,7 +128,13 @@ function makeNote(shape, spec) {
     uv[2 * i + 1] = 1 - (position.getZ(i) + half) / NOTE_SIZE;
   }
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geometry.computeVertexNormals();
+  // Every normal straight out of the paper's face (+y, lying flat), not each facet's
+  // own: 32 creased facets each took a different step of the Paralives look's banded
+  // light, and the note read as dark chevrons. Lit as one sheet, the curl stays in the
+  // silhouette.
+  const normal = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i += 1) normal[3 * i + 1] = 1;
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
 
   const material = new THREE.MeshStandardMaterial({
     name: 'sticky_note',
@@ -139,10 +148,22 @@ function makeNote(shape, spec) {
 
   const note = new THREE.Mesh(geometry, material);
   note.castShadow = true;
-  note.receiveShadow = true;
+  // Takes no shadow: a thin, curled, double-sided sheet just under the monitor lamp
+  // shadows itself in dark streaks (acne) at that grazing angle.
+  note.receiveShadow = false;
   // Drawn in the sketch theme: the yellow paper and its handwriting flat and unlit, the
   // curl inked.
   sketchObject(note, STYLE.own, { keepMaps: ['sticky_note'] });
+  // Outside the sketch look, a little light of its own, in the paper's colour and
+  // through the paper (so the writing stays dark): the lamp meets the bezel at a graze
+  // and the room is dim at night, and a note should still read as bright paper.
+  note.traverse((node) => {
+    const paint = node.material;
+    if (!node.isMesh || !paint?.userData?.paralives || !paint.emissive) return;
+    paint.emissive.set(spec.colour).multiplyScalar(SELF_LIGHT);
+    paint.emissiveMap = paint.map;
+    paint.needsUpdate = true;
+  });
   return note;
 }
 

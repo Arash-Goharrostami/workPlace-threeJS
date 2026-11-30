@@ -249,7 +249,7 @@ export async function addWallFrames(parent) {
   frames.traverse((node) => {
     if (node.isMesh && node.material?.map) printed.add(node.material.name);
   });
-  sketchObject(frames, STYLE.own, { keepMaps: [...printed] });
+  sketchObject(frames, STYLE.frames, { keepMaps: [...printed] });
 
   // The transform is world-space and the parent carries an offset of its own.
   frames.rotation.set(...TRANSFORM.rotation.map(THREE.MathUtils.degToRad), 'YXZ');

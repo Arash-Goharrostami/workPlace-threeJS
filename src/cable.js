@@ -22,16 +22,18 @@ const CURVE_TYPE = 'centripetal';
 
 /**
  * Builds the cord. `userData.cable` carries its own recipe, so the editor can move a
- * point and ask for the same tube back rather than reimplementing this.
+ * point and ask for the same tube back rather than reimplementing this. `style` is the
+ * cord's `STYLE` entry: `STYLE.cord` unless its lead has one of its own.
  */
-export function buildCable({ name, points, radius, material, parent }) {
+export function buildCable({ name, points, radius, material, parent, style = STYLE.cord }) {
   const cable = new THREE.Mesh(tube(points, radius), material);
   cable.name = name;
   cable.castShadow = true;
   cable.receiveShadow = true;
-  // Drawn in the sketch theme, flat in its lead's own colour and inked. A rebuild swaps
-  // only the geometry, so a cord dressed in edit mode stays drawn.
-  sketchObject(cable, STYLE.own);
+  // Drawn in the sketch theme, flat in its lead's own colour and inked (rubber in the
+  // Paralives look, `STYLE.cord`). A rebuild swaps only the geometry, so a cord dressed
+  // in edit mode stays drawn.
+  sketchObject(cable, style);
 
   // The curve is in world units; the parent carries its own offset, so undo it on the
   // mesh — the geometry stays world-space, which is what lets a rebuild reuse it.

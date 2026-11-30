@@ -81,7 +81,7 @@ export function createGuitarSound() {
           .then((data) => context.decodeAudioData(data))
       ));
     }
-    if (context.state === 'suspended') context.resume();
+    if (context.state === 'suspended') context.resume().catch(() => {});
     return buffers;
   };
 

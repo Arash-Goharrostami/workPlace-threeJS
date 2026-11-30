@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Chess } from 'chess.js';
 import { readBoard } from './board.js';
 import { createEngine, LEVELS } from './engine.js';
+import { currentLook } from '../look.js';
+import { tonePaint } from '../style.js';
 
 /**
  * A game of chess on the desk, against the room.
@@ -130,18 +132,20 @@ export function setupChess({ group }) {
   rimGeometry.rotateX(-Math.PI / 2);
 
   const materials = {};
+  // The Paralives look's tiles are the same colours, toned (`tonePaint()`).
+  const tileColour = (role) => (currentLook() === 'sketch' ? TILE_COLORS[role] : tonePaint(TILE_COLORS[role]));
   for (const role of ROLES) {
     // Flat see-through colour, in the sketch theme, rather than glass: a transmissive
     // material also cost the GPU a second render of the scene behind it.
     const fill = new THREE.MeshBasicMaterial({
-      color: TILE_COLORS[role],
+      color: tileColour(role),
       transparent: true,
       opacity: TILE_OPACITY,
       toneMapped: false,
       depthWrite: false,
     });
     const rim = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(TILE_COLORS[role]).offsetHSL(0, 0, 0.12),
+      color: new THREE.Color(tileColour(role)).offsetHSL(0, 0, 0.12),
       transparent: true,
       opacity: RIM_OPACITY,
       depthWrite: false,

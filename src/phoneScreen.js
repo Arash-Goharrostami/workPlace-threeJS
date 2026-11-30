@@ -1,4 +1,7 @@
 import { currentTheme } from './theme.js';
+import { currentLook } from './look.js';
+import { forLook, toneCss, ACCENT } from './screenLook.js';
+import { DARK, LIGHT } from './palette.js';
 
 /**
  * The iPhone's screen in the sketch theme: drawn like an anime still rather than lit
@@ -13,13 +16,21 @@ import { currentTheme } from './theme.js';
 /** The ink every line on the screen is drawn in, as the room's outlines are. */
 const LINE = '#111316';
 
+/** A palette number as CSS: `#rrggbb`, or with an alpha `rgba()`. */
+const hexCss = (hex) => `#${hex.toString(16).padStart(6, '0')}`;
+const rgbaCss = (hex, alpha) => `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`;
+
 /**
  * Per theme: `ink` for text and glyphs, `dim` for secondary text, `card` for the dock's
  * and the player's panes (a flat, slightly see-through card where iOS has Liquid Glass),
  * `line` for the cards' outlines, and `glyph` / `glyphDim` as numbers for the status
  * bar's meshes.
+ *
+ * In the Paralives look the page's own chrome colours (`palette.js`): the cards its
+ * cream (by evening its navy), the text its ink, no `line` at all, and the accent
+ * (`ACCENT`) — `accent`, `accentTint` and `lit` — for the player's buttons and bars.
  */
-const PALETTES = {
+const PALETTES = forLook({
   light: {
     ink: '#16181c',
     dim: 'rgba(22, 24, 28, 0.62)',
@@ -36,7 +47,26 @@ const PALETTES = {
     glyph: 0xf3eee2,
     glyphDim: 0x5d6680,
   },
-};
+}, {
+  light: {
+    ink: hexCss(LIGHT.ink),
+    dim: rgbaCss(LIGHT.ink, 0.62),
+    card: rgbaCss(LIGHT.card, 0.86),
+    line: false,
+    glyph: LIGHT.ink,
+    glyphDim: LIGHT.inkFaint,
+    ...ACCENT.light,
+  },
+  dark: {
+    ink: hexCss(DARK.ink),
+    dim: rgbaCss(DARK.ink, 0.62),
+    card: rgbaCss(DARK.card, 0.86),
+    line: false,
+    glyph: DARK.ink,
+    glyphDim: DARK.inkFaint,
+    ...ACCENT.dark,
+  },
+});
 
 /** The palette for `theme`, the device's own by default. */
 export function screenPalette(theme = currentTheme()) {
@@ -90,6 +120,43 @@ const RIBBONS = {
   },
 };
 
+/**
+ * The same artwork in the Paralives look (`look.js`), in its cool palette: a dusty rose
+ * ribbon over misty blue-grey sheets, a blue panel and band, a dusty blue right panel —
+ * by day; by evening the same in navies, the ribbon a muted mauve. Drawn without the
+ * ink (`ink()` below): the tones meet edge to edge.
+ */
+const RIBBONS_PARALIVES = {
+  dark: {
+    ground: '#141826',
+    sheet: ['#1d2231', '#293043'],
+    ribbon: ['#6f5560', '#8e6f78', '#b0939a'],
+    layers: ['#5e4952', '#8e6f78'],
+    panel: ['#2f3d58', '#3e4f6e'],
+    band: '#0e111b',
+    cap: '#141826',
+    right: ['#4a5a7a', '#36425c', '#1d2231'],
+    rim: '#e8d9bd',
+    fold: '#b0939a',
+  },
+  light: {
+    ground: '#eceef1',
+    sheet: ['#dfe4ec', '#c9d2df'],
+    ribbon: ['#b98079', '#cc9ea4', '#e6cfd1'],
+    layers: ['#a9746e', '#d8b4b6'],
+    panel: ['#7f9cc6', '#b8c8e2'],
+    band: '#5b79a8',
+    cap: '#dfe4ec',
+    right: ['#7b93b3', '#a3b4cb', '#cdd6e3'],
+    rim: '#e2dfcf',
+    fold: '#f7f8fa',
+  },
+};
+
+/** The ribbons in the look in force, and whether their edges are inked. */
+const PARALIVES = currentLook() !== 'sketch';
+const ARTWORK = PARALIVES ? RIBBONS_PARALIVES : RIBBONS;
+
 const CROP_CENTRE = 0.42;
 
 /**
@@ -111,7 +178,7 @@ export function wallpaperFor(theme, W, H) {
 
 /** Paints the wallpaper onto `canvas`, top of the canvas at the phone's top end. */
 export function drawWallpaper(canvas, theme = currentTheme()) {
-  const p = RIBBONS[theme] ?? RIBBONS.light;
+  const p = ARTWORK[theme] ?? ARTWORK.light;
   const ctx = canvas.getContext('2d');
   const { width: w, height: h } = canvas;
   // The ink's width follows the short side: the phone's width, the laptop lid's height.
@@ -135,12 +202,24 @@ export function drawWallpaper(canvas, theme = currentTheme()) {
     }
     ctx.closePath();
   };
-  /** Fills `shape` in flat bands of `tones`, laid from `from` towards `to`. */
+  /**
+   * Fills `shape` in flat bands of `tones`, laid from `from` towards `to` — or, in the
+   * Paralives look, in one smooth gradient through them, each tone at the middle of the
+   * band it would have had: painted, not cel-shaded.
+   */
   const cel = (shape, tones, from, to) => {
     ctx.save();
     shape();
     ctx.clip();
     const n = tones.length;
+    if (PARALIVES) {
+      const gradient = ctx.createLinearGradient(X(from[0]), Y(from[1]), X(to[0]), Y(to[1]));
+      tones.forEach((tone, i) => gradient.addColorStop(n === 1 ? 0 : (i + 0.5) / n, tone));
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      return;
+    }
     const [x0, y0] = [X(from[0]), Y(from[1])];
     const [dx, dy] = [X(to[0]) - x0, Y(to[1]) - y0];
     const length = Math.hypot(dx, dy);
@@ -157,6 +236,8 @@ export function drawWallpaper(canvas, theme = currentTheme()) {
     ctx.restore();
   };
   const ink = (shape, width = lw) => {
+    // The Paralives look draws no outlines.
+    if (PARALIVES) return;
     shape();
     ctx.strokeStyle = LINE;
     ctx.lineWidth = width;
@@ -214,22 +295,38 @@ export function drawWallpaper(canvas, theme = currentTheme()) {
   const right = path([0.6, 0.53], [0.72, 0.53, 0.86, 0.42, 1.02, 0.31], [1.02, 1.01], [0.89, 1.01]);
   cel(right, p.right, [0.8, 0.45], [0.95, 0.95]);
   ink(right);
-  ctx.strokeStyle = p.rim;
-  ctx.lineWidth = lw * 1.1;
+  // The bright edges, the rim and the fold: thin hard strokes in the sketch look; in the
+  // Paralives one wider, half see-through and glowing, a light catching an edge rather
+  // than a line drawn along it.
+  const glow = (colour, width) => {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = PARALIVES ? width * 1.6 : width;
+    if (PARALIVES) {
+      ctx.globalAlpha = 0.7;
+      ctx.shadowColor = colour;
+      ctx.shadowBlur = lw * 4;
+    }
+  };
+  ctx.save();
+  glow(p.rim, lw * 1.1);
   ctx.beginPath();
   ctx.moveTo(X(0.605) + lw, Y(0.535));
   ctx.lineTo(X(0.893) + lw, Y(1.01));
   ctx.stroke();
+  ctx.restore();
 
   // The fold itself: a light edge with the ink along it.
-  ctx.strokeStyle = p.fold;
-  ctx.lineWidth = lw * 1.2;
+  ctx.save();
+  glow(p.fold, lw * 1.2);
   ctx.beginPath();
   ctx.moveTo(X(fold[0][0]) + lw * 1.4, Y(fold[0][1]));
   for (const s of fold.slice(1)) {
     ctx.bezierCurveTo(X(s[0]) + lw * 1.4, Y(s[1]), X(s[2]) + lw * 1.4, Y(s[3]), X(s[4]) + lw * 1.4, Y(s[5]) + lw);
   }
   ctx.stroke();
+  ctx.restore();
+  // The Paralives look draws no outlines, the fold's included.
+  if (PARALIVES) return;
   ctx.strokeStyle = LINE;
   ctx.lineWidth = lw * 1.3;
   ctx.beginPath();
@@ -241,13 +338,27 @@ export function drawWallpaper(canvas, theme = currentTheme()) {
 /* ---------------------------------------------------------------------- icons */
 
 /**
- * The face the screen's words are set in: Caveat, the handwritten one the résumé's
- * notes use (`fonts.js`), with the system's own behind it until it has loaded.
+ * The face the screen's words are set in, as `loadFace()` (`fonts.js`) names it: Caveat,
+ * the handwritten one the résumé's notes use, in the sketch look; Nunito, the page's own
+ * rounded sans, in the Paralives one. `SCREEN_FONT` is the CSS stack, with the system's
+ * own face behind it until it has loaded.
  */
-export const SCREEN_FONT = '"Caveat", "Avenir Next", "Helvetica Neue", Helvetica, sans-serif';
+export const SCREEN_FACE = PARALIVES ? 'Nunito' : 'Caveat';
+export const SCREEN_FONT = `"${SCREEN_FACE}", "Avenir Next", "Helvetica Neue", Helvetica, sans-serif`;
+/**
+ * What a text size set for Caveat is multiplied by: the sizes on the screen were chosen
+ * for Caveat, which runs small, and Nunito at the same size runs a fifth larger and wider.
+ */
+export const TEXT_SCALE = PARALIVES ? 0.8 : 1;
 
-/** The apps, each a flat tile in its own colour and a mark drawn on it. */
-const APPS = {
+/**
+ * A colour drawn inside a mark, as the look has it: as written in the sketch look, toned
+ * into the room's palette in the Paralives one (`toneCss()`) — a brand's colour only warmed.
+ */
+const tone = (colour) => (PARALIVES ? toneCss(colour) : colour);
+
+/** The apps, each a flat tile in its own colour and a mark drawn on it (toned, see `tone()`). */
+const APPS = forLook({
   Phone: { tile: '#3fcd63', mark: handset },
   Message: { tile: '#3fcd63', mark: bubble },
   Telegram: { tile: '#2ba7e0', mark: plane },
@@ -256,13 +367,17 @@ const APPS = {
   Gmail: { tile: '#ffffff', mark: envelope },
   Linkedin: { tile: '#0a66c2', mark: initials },
   Whatsapp: { tile: '#25d366', mark: chat },
-};
+});
 
 /**
  * An app's icon, drawn the way the room is: a flat tile in the app's colour, its mark
  * in white with an ink outline, the tile itself edged in ink. Simple marks rather than
  * the brands' artwork — the shape a hand would give each, at a glance. Returns a
  * `size`-square canvas, transparent outside the tile's rounded corners.
+ *
+ * In the Paralives look there is no ink: the tile is rounder, softly lit from above (a
+ * light wash at its top, a faint shade at its foot) with a thin bright rim just inside
+ * its edge, and the marks are drawn without outlines.
  */
 export function drawAppIcon(name, size = 256) {
   const canvas = document.createElement('canvas');
@@ -274,8 +389,8 @@ export function drawAppIcon(name, size = 256) {
   ctx.save();
   ctx.scale(size, size);
   const tile = () => {
-    const i = lw / 2 / size;
-    const r = 0.23;
+    const i = PARALIVES ? 0 : lw / 2 / size;
+    const r = PARALIVES ? 0.27 : 0.23;
     ctx.beginPath();
     ctx.moveTo(i + r, i);
     ctx.arcTo(1 - i, i, 1 - i, 1 - i, r);
@@ -303,8 +418,34 @@ export function drawAppIcon(name, size = 256) {
     ctx.fillStyle = app.tile;
     ctx.fill();
   }
+  if (PARALIVES) {
+    // The light from above: a wash over the tile's top, a shade at its foot.
+    const light = ctx.createLinearGradient(0, 0, 0, 1);
+    light.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+    light.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+    light.addColorStop(1, 'rgba(30, 40, 60, 0.12)');
+    tile();
+    ctx.fillStyle = light;
+    ctx.fill();
+  }
   const pen = { g: 0.032, ctx };
   app.mark(pen);
+  if (PARALIVES) {
+    // The rim: a thin bright line just inside the edge, brightest along the top.
+    const rim = ctx.createLinearGradient(0, 0, 0, 1);
+    rim.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    rim.addColorStop(1, 'rgba(255, 255, 255, 0.08)');
+    ctx.save();
+    tile();
+    ctx.clip();
+    tile();
+    ctx.lineWidth = 0.035;
+    ctx.strokeStyle = rim;
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return canvas;
+  }
   tile();
   ctx.lineWidth = lw / size;
   ctx.strokeStyle = LINE;
@@ -313,26 +454,33 @@ export function drawAppIcon(name, size = 256) {
   return canvas;
 }
 
-/** A shape filled `fill`, outlined in ink: the outline drawn first, twice its width, so the fill covers its inner half. */
+/**
+ * A shape filled `fill`, outlined in ink: the outline drawn first, twice its width, so the
+ * fill covers its inner half. No outline in the Paralives look, here or in the two below.
+ */
 function solid({ ctx, g }, fill, path) {
+  if (!PARALIVES) {
+    path();
+    ctx.lineWidth = g * 2;
+    ctx.strokeStyle = LINE;
+    ctx.stroke();
+  }
   path();
-  ctx.lineWidth = g * 2;
-  ctx.strokeStyle = LINE;
-  ctx.stroke();
-  path();
-  ctx.fillStyle = fill;
+  ctx.fillStyle = tone(fill);
   ctx.fill();
 }
 
 /** A stroke `width` wide in `colour`, outlined in ink the same way. */
 function stroke({ ctx, g }, colour, width, path) {
-  path();
-  ctx.lineWidth = width + g * 2;
-  ctx.strokeStyle = LINE;
-  ctx.stroke();
+  if (!PARALIVES) {
+    path();
+    ctx.lineWidth = width + g * 2;
+    ctx.strokeStyle = LINE;
+    ctx.stroke();
+  }
   path();
   ctx.lineWidth = width;
-  ctx.strokeStyle = colour;
+  ctx.strokeStyle = tone(colour);
   ctx.stroke();
 }
 
@@ -351,10 +499,12 @@ function mark({ ctx, g }, d, x, y, size, fill) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
-  ctx.lineWidth = (g * 2) / k;
-  ctx.strokeStyle = LINE;
-  ctx.stroke(path);
-  ctx.fillStyle = fill;
+  if (!PARALIVES) {
+    ctx.lineWidth = (g * 2) / k;
+    ctx.strokeStyle = LINE;
+    ctx.stroke(path);
+  }
+  ctx.fillStyle = tone(fill);
   ctx.fill(path);
   ctx.restore();
 }
@@ -387,13 +537,13 @@ function plane(pen) {
     ctx.lineTo(0.39, 0.59);
     ctx.closePath();
   });
-  // The fold down the wing.
+  // The fold down the wing: inked, or in the Paralives look a soft shade on the white.
   ctx.beginPath();
   ctx.moveTo(0.82, 0.24);
   ctx.lineTo(0.39, 0.59);
   ctx.lineTo(0.47, 0.64);
   ctx.lineWidth = pen.g * 1.2;
-  ctx.strokeStyle = LINE;
+  ctx.strokeStyle = PARALIVES ? 'rgba(40, 60, 90, 0.22)' : LINE;
   ctx.stroke();
 }
 

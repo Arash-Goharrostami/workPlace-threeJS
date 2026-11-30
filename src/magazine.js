@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { SKETCH_LAYER } from './sketch.js';
+import { currentLook } from './look.js';
+import { createParalivesMaterial } from './paralivesMaterial.js';
 
 /**
  * The open book on the desk's left (`Set_OpenBook_2`, see `booksSet.js`) as a car
@@ -129,7 +131,7 @@ function makePageSound() {
         .then((response) => response.arrayBuffer())
         .then((data) => context.decodeAudioData(data));
     }
-    if (context.state === 'suspended') context.resume();
+    if (context.state === 'suspended') context.resume().catch(() => {});
     return clip;
   };
 
@@ -261,9 +263,12 @@ export function setupMagazine({ camera, canvas, model }) {
   const pages = SPREADS.map(({ left, right }) => ({ left: load(left), right: load(right), back: load(left, true) }));
 
   // Printed paper in the sketch theme: flat and unlit, so a picture reads as printed
-  // rather than as a lit photograph lying on a drawing.
+  // rather than as a lit photograph lying on a drawing. In the Paralives look the page
+  // is paper lit with the room, as everything around it is.
   const paper = (map, side = THREE.FrontSide) => {
-    const material = new THREE.MeshBasicMaterial({ map, side, toneMapped: false });
+    const material = currentLook() === 'sketch'
+      ? new THREE.MeshBasicMaterial({ map, side, toneMapped: false })
+      : createParalivesMaterial('paper', { map, side, color: 0xffffff });
     material.userData.keepColor = true;
     return material;
   };

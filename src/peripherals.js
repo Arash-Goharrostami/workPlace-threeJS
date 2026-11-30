@@ -55,7 +55,7 @@ const TRACKPAD_REPAINT = {
 };
 
 /** The keyboard in the sketch theme: its own colours, the caps a charcoal the ink shows on. */
-const KEYBOARD_STYLE = { own: true, fills: { keys: 0x2f3035 } };
+const KEYBOARD_STYLE = { own: true, fills: { keys: 0x2f3035 }, paralives: { recipe: 'plastic', tone: true } };
 
 /** The keycaps' legends, printed off the keycap map. */
 const LEGEND = 0xc9cacd;

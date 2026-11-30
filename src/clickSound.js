@@ -31,7 +31,7 @@ export function setupClickSound({ camera, canvas, objects, url, volume = 0.3, pi
         .then((response) => response.arrayBuffer())
         .then((data) => context.decodeAudioData(data));
     }
-    if (context.state === 'suspended') context.resume();
+    if (context.state === 'suspended') context.resume().catch(() => {});
     const buffer = await clip;
     playing?.stop();
     const source = context.createBufferSource();
