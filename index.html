@@ -23,10 +23,7 @@
       name="description"
       content="The workspace of Arash Goharrostami, full-stack developer — a 3D room you can read as a resume."
     />
-    <!-- The link card Reddit, Telegram and the rest draw: scrapers want absolute URLs.
-         `public/og.jpg` is 800×420 — the 1.91:1 they all crop to cleanly, above
-         Reddit's 600×315 floor — the room in the light theme, which still reads as a
-         thumbnail where the dark one turns to a blur. -->
+    <!-- Static social preview rendered from scripts/portfolio-preview.html. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Arash Goharrostami" />
     <meta property="og:url" content="https://arash.goharrostami.ir/" />
@@ -35,10 +32,12 @@
       property="og:description"
       content="The workspace of Arash Goharrostami, full-stack developer — a 3D room you can read as a resume."
     />
-    <meta property="og:image" content="https://arash.goharrostami.ir/og.jpg" />
-    <meta property="og:image:width" content="800" />
-    <meta property="og:image:height" content="420" />
-    <meta property="og:image:alt" content="A 3D model of a developer's room: desk, monitors, guitar and framed certificates." />
+    <meta property="og:image" content="https://arash.goharrostami.ir/portfolio-preview.png?v=2027" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Arash Goharrostami — Full-Stack Developer. TypeScript, React, Node.js, NestJS, PostgreSQL and Docker." />
+    <meta property="og:image:type" content="image/png" />
+    <meta name="twitter:image" content="https://arash.goharrostami.ir/portfolio-preview.png?v=2027" />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- The theme on <html> before the first paint, read the way `src/theme.js` reads it
          (the kept choice, else the device), so the chrome never flashes the other one. -->
@@ -800,7 +799,7 @@ On a cable: click a point · A adds · X removes</pre>
            `ui.welcome()` brings Start into it once the room is in. -->
       <div id="welcome" class="surface">
         <h2 id="welcome-name">Arash Goharrostami</h2>
-        <p id="welcome-kicker">Portfolio showcase 2026</p>
+        <p id="welcome-kicker">Portfolio showcase 2027</p>
         <div id="load-row">
           <canvas id="loading-cube"></canvas>
           <div>
@@ -822,7 +821,7 @@ On a cable: click a point · A adds · X removes</pre>
       <p id="net">Measuring connection…</p>
       <footer id="site-foot">
         <p>arash.goharrostami.ir</p>
-        <p>© 2026 Arash Goharrostami. All rights reserved.</p>
+        <p>© <span id="copyright-year"></span> Arash Goharrostami. All rights reserved.</p>
       </footer>
     </div>
 
@@ -833,6 +832,7 @@ On a cable: click a point · A adds · X removes</pre>
          files and over in a blink; under Vite it is every module, and worth watching. -->
     <script>
       (function () {
+        document.getElementById('copyright-year').textContent = new Date().getFullYear();
         var text = document.getElementById('overlay-text');
         var detail = document.querySelector('#steps .step-detail');
         var seen = 0;

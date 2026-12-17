@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Arash Goharrostami — Portfolio preview</title>
+<!-- Capture at 1200 × 630, 1× pixel density, after Nunito loads. -->
+<style>
+  @font-face { font-family: Nunito; src: url(../public/fonts/nunito.woff2); font-weight: 400 800 }
+  body { margin: 0; width: 1200px; height: 630px; display: grid; place-items: center;
+    background: #05080b; color: #fff; font-family: Nunito, sans-serif }
+  main { width: 1060px; height: 496px; box-sizing: border-box; text-align: center;
+    background: linear-gradient(#00b4f0,#00b4f0) top / 100% 10px no-repeat, #0e1a24;
+    border-radius: 54px; box-shadow: 0 16px 40px #0008, 0 3px 6px #0006;
+    display: flex; flex-direction: column; justify-content: center; align-items: center }
+  header { color: #00b4f0; font-weight: 800; font-size: 25px; letter-spacing: .13em; text-transform: uppercase }
+  h1 { font-size: 86px; letter-spacing: -.035em; font-weight: 800; line-height: 1.2; margin: 26px 0 6px }
+  h1::after { content: ''; display: inline-block; width: .2em; height: .2em; margin: 0 -.28em 0 .08em; background: #00b4f0; border-radius: 3px }
+  p { color: #c5d3de; font-size: 46px; font-weight: 700; margin: 0 }
+  section { display: flex; gap: 42px; margin-top: 48px; align-items: center }
+  img { width: 68px; height: 68px; object-fit: contain; filter: invert(1) }
+</style>
+<main>
+  <header>Portfolio showcase 2027</header>
+  <h1>Arash Goharrostami</h1>
+  <p>Full-Stack Developer</p>
+  <section>
+    <img src="../public/skillsIcon/typescript.svg" alt="TypeScript">
+    <img src="../public/skillsIcon/react.svg" alt="React">
+    <img src="../public/skillsIcon/nodejs.svg" alt="Node.js">
+    <img src="../public/skillsIcon/nestjs.svg" alt="NestJS">
+    <img src="../public/skillsIcon/postgresql.svg" alt="PostgreSQL">
+    <img src="../public/skillsIcon/docker.svg" alt="Docker">
+  </section>
+</main>
+</html>
