@@ -79,6 +79,7 @@ const HOME = [
  * are: they are the only handle on which tile is which.
  */
 const APPS = new Map([
+  ['iphone-home-icon-5', { label: 'Music Channel', view: 'Music Channel — Midnight Ink Room', href: 'https://t.me/MidnightInkRoom' }],
   ...[...DOCK].reverse().map((app, i) => [`iphone-dock-icon-${i + 1}`, app]),
   ...[...HOME].reverse().map((app, i) => [`iphone-home-icon-${i + 1}`, app]),
 ]);
@@ -178,15 +179,19 @@ export function setupPhoneApps({ group }) {
 
     // A handoff to the machine's own dialler, messages app or mail client: a navigation,
     // not a tab. The browser hands it over and leaves the room where it is.
-    if (/^(tel|sms|mailto):/.test(app.href)) window.location.href = app.href;
-    else openTab(app.href);
+    follow(app.href);
     return app.view;
   };
 
   return { hover, reset, open, get count() { return icons.size; } };
 }
 
-/** A new tab, never with a handle back to this one — see the `links` rows in `panels.js`. */
-function openTab(href) {
-  window.open(href, '_blank', 'noopener,noreferrer');
+/**
+ * Follows a contact link: `tel:`, `sms:` and `mailto:` as a navigation, handing off to the
+ * machine's own app; anything else in a new tab, never with a handle back to this one —
+ * see the `links` rows in `panels.js`. The iPad's dock (`screen.js`) goes through it too.
+ */
+export function follow(href) {
+  if (/^(tel|sms|mailto):/.test(href)) window.location.href = href;
+  else window.open(href, '_blank', 'noopener,noreferrer');
 }

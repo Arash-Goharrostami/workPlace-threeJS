@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
 
 /**
  * The stack of three filament rolls standing on the floor in front of the desk.
@@ -66,7 +65,7 @@ export async function addFilamentSpools(parent) {
   // not take the rolls for a screen and leave them out.
   // The tones by look, as the printer picks them: the Paralives look's terracotta
   // filament on honey cardboard.
-  const { palette } = currentLook() === 'sketch' ? STYLE.printer : STYLE.printer.paralives;
+  const { palette } = STYLE.printer.paralives;
   sketchObject(spools, STYLE.printer, {
     byMap: { [MATERIAL]: { palette, despeckle: 2 } },
     keepScreen: false,

@@ -1,3 +1,4 @@
+import { createCubeGame } from '../cubeGame.js';
 import { buildAnchors, reframeAnchors, SECTION_ORDER } from './anchors.js';
 import { guitarView, setupGuitarPlay } from '../guitarPlay.js';
 import { dropIn, jiggle, SPRING_OVER } from '../droplet.js';
@@ -12,9 +13,9 @@ import { setupChess } from '../chess/game.js';
 import { PROFILE, SECTIONS } from './content.js';
 import { currentTheme, onThemeChange, toggleTheme } from '../theme.js';
 import { setSoundMuted, soundMuted } from '../sound.js';
-import { currentLook } from '../look.js';
 import { createHoverGlow } from '../hoverGlow.js';
 import { uiPop } from '../uiSound.js';
+import { markSeen, onSeen } from '../seen.js';
 
 /**
  * Résumé mode: the room read as a CV.
@@ -64,12 +65,12 @@ const SHEET = window.matchMedia('(max-width: 760px)');
 /** Honoured by the idle pan (see `idleOrbit.js`) and the dock icons' own wobble. */
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-export function setupResume({ scene, camera, renderer, controls, model, onSound, onFocus, idleMs, guitarSound }) {
+export function setupResume({ scene, camera, renderer, controls, model, onSound, onFocus, idleMs, guitarSound, props }) {
   const canvas = renderer.domElement;
   const anchors = buildAnchors(model, camera);
   if (!Object.keys(anchors).length) {
     console.warn('[resume] no props resolved — leaving the room as a plain viewer');
-    return { update() {}, intro() {}, isFlying: () => false, isBusy: () => false, lockZoomOut() {}, pokeIdle() {}, blurb: { dismiss() {}, reopen() {} } };
+    return { update() {}, intro() {}, reframe() {}, isFlying: () => false, isBusy: () => false, lockZoomOut() {}, pokeIdle() {}, blurb: { dismiss() {}, reopen() {} } };
   }
 
   const introEl = document.getElementById('intro');
@@ -94,7 +95,8 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     order: live,
     container: document.getElementById('panels'),
     onOpen: (key) => open(key),
-    onClose: () => open(null),
+    // Escape steps back like a click off the prop: a focused print to its wall first.
+    onClose: () => dismiss(),
   });
 
   // The view button: from the desk up to the wide shot, where the orbit runs free all
@@ -105,14 +107,13 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     if (flight.wideView) flight.to(null, 0);
     else flight.toWide();
   });
-  // Every drawn button wobbles under the finger, as if pressed into the page — and in
-  // the Paralives look gives a soft pop (`uiSound.js`).
-  const paralives = currentLook() !== 'sketch';
+  // Every drawn button wobbles under the finger, as if pressed into the page, and gives
+  // a soft pop (`uiSound.js`).
   for (const surface of [dockEl, document.getElementById('menu'), backBtn]) {
     surface?.addEventListener('pointerdown', (event) => {
       const button = event.target.closest('.nav-btn, .menu-item');
       jiggle(button);
-      if (paralives && button) uiPop();
+      if (button) uiPop();
     });
   }
 
@@ -120,10 +121,9 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     camera, controls, canvas, idleMs,
     idleOrbitEnabled: () => !REDUCED_MOTION.matches,
   });
-  // The hover rim is gone (see above); in the sketch look its callers keep a hook that
-  // does nothing, and in the Paralives look it is a soft warm glow (`hoverGlow.js`).
-  const outlines = paralives ? createHoverGlow() : { hover() {}, hold() {} };
-  const screens = setupScreens();
+  // The hover rim is gone (see above): a soft glow instead (`hoverGlow.js`).
+  const outlines = createHoverGlow();
+  const screens = setupScreens(followChecklist);
   // A section read on its prop rather than beside it, of which there are two kinds: the
   // wall frames, a group of pictures each of which can be looked at on its own, and the
   // iPhone, whose app icons are links. Both answer `hover` and `reset` and both are
@@ -149,6 +149,9 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
         console.warn('[resume] the chess set cannot be played:', error);
         onProp[key] = { hover: () => false, open: () => true, reset() {} };
       }
+    } else if (mode === 'magazine') {
+      // Page turns are handled by the magazine's own canvas listener.
+      continue;
     } else if (mode === 'mural') {
       // Something simply read where it hangs: nothing on it to hover or open, so a
       // click anywhere while it is up — the chalk itself included — steps back out,
@@ -164,18 +167,52 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
   for (const key of live) {
     if (SECTIONS[key]?.screen) screens.paint(anchors[key].object, SECTIONS[key]);
   }
+  // …and painted again whenever the visitor sees something new: the iPad's boxes tick
+  // and its share goes up (`seen.js`).
+  if (anchors.blog) onSeen(() => screens.paint(anchors.blog.object, SECTIONS.blog));
 
+  const guitarObject = model.getObjectByName('Guitar_on_stand');
+  const cubeObject = model.getObjectByName('Rubiks_cube');
+  let cubeGame;
+  function playCube() {
+    cubeGame ??= createCubeGame(cubeObject, camera, canvas, returnToRoom => {
+      controls.enabled = true;
+      if (!returnToRoom) return;
+      moveDock(() => document.body.classList.remove('dock-only'));
+      picking.setEnabled(true);
+      flight.to(null);
+    });
+    closeMenu();
+    picking.setEnabled(false);
+    controls.enabled = false;
+    flight.setDrift(0, 0);
+    moveDock(() => document.body.classList.add('dock-only'));
+    flight.to(cubeGame.enter());
+  }
+
+  // Keep the magazine's normal click-to-turn behaviour from the room.
+  const { magazine, ...pickable } = anchors;
   const picking = setupPicking({
-    anchors,
+    cubeObject,
+    onCube() {
+      if (flight.flying || openKey || guitar?.active || cubeGame?.active) return;
+      playCube();
+    },
+    guitarObject,
+    anchors: pickable,
     camera,
     canvas,
+    // Cast whole, so what is in front of a prop takes the click rather than the prop.
+    model,
     outlines,
     // Clickable on their own, so a click on one is not a click on nothing.
-    swallow: [model.getObjectByName('Guitar_on_stand'), model.getObjectByName('Set_OpenBook_2'),
+    swallow: [magazine?.object,
       model.getObjectByName('Magic_Mouse'), model.getObjectByName('Blender_mug'),
-      model.getObjectByName('Rubiks_cube'), model.getObjectByName('Apple_Pencil'),
+      model.getObjectByName('Apple_Pencil'),
       model.getObjectByName('AirPods_Max'), model.getObjectByName('HomePod_mini'),
       model.getObjectByName('HomePod_mini_2')].filter(Boolean),
+    // …and the rest of the room's props (`propClick.js`).
+    props,
     onOpen: (key) => open(key),
     // With nothing open, a click on empty room flies back to the overview — the way
     // home after orbiting or zooming away, or down from the wide shot. From the
@@ -269,8 +306,11 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     return true;
   }
 
-  function open(key) {
+  function open(key, fly = true) {
+    if (cubeGame?.active) cubeGame.exit(false);
     const next = panels.show(key);
+    // Before the screens are set below: a first sight repaints the pad (`onSeen`).
+    if (next !== 'magazine') markSeen(next); // Count the first page turn.
     const leaving = openKey;
     // The window being left goes back to full-screen; the one being opened shrinks to
     // its phone layout on a narrow screen — the moment it is read, not before.
@@ -302,7 +342,11 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     if (wasOutside) flight.toWide();
     // From the guitar to the phone the straight line runs through the desk, so that
     // one trip bows in toward the middle of the room (see `INWARD` in `flight.js`).
-    else flight.to(next ? anchors[next] : null, width, { inward: guitar?.active && next === 'contact' });
+    else if (fly) flight.to(next ? anchors[next] : null, width, {
+      inward: guitar?.active && next === 'contact',
+      // Even a 2% overshoot from the wide shot can carry the lens through the glass.
+      overshoot: next !== 'contact',
+    });
 
     // Down on any prop, Menu, Contact and Sound stay to hand and move into the corner
     // the name held; the name, the blurb and the view button go. A section with a
@@ -340,11 +384,39 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     }
   }
 
+  function followChecklist(id) {
+    if (id === 'theme') {
+      toggleTheme();
+      markSeen('theme');
+    } else if (id === 'rubik' || id === 'guitar') {
+      if (id === 'rubik' ? !cubeObject : !guitar) return;
+      open(null, false);
+      if (id === 'rubik') playCube();
+      else playGuitar(true);
+    } else {
+      const key = id === 'music' ? 'contact' : id;
+      if (anchors[key]) open(key);
+    }
+  }
+
+  function playGuitar(inward = false) {
+    markSeen('guitar');
+    flight.to(guitarAnchor, 0, { inward });
+    picking.setEnabled(false);
+    controls.enabled = false;
+    // Menu, Contact and Sound stay, as over the chess board; the name, the blurb and
+    // the view button go.
+    moveDock(() => document.body.classList.add('dock-only'));
+    backBtn.hidden = false;
+    closeMenu();
+    flight.setDrift(0, 0);
+    guitar.enter();
+  }
+
   // The guitar: not a section — nothing to read — but a prop to fly down to and play.
   // A click on it from the room flies in and hands the pointer to `guitarPlay.js`; the
   // orbit is locked the whole time, so a drag strums rather than turns the room. Only
   // from the room at rest, like `onMiss`: not over a section, and not mid-flight.
-  const guitarObject = model.getObjectByName('Guitar_on_stand');
   const guitarAnchor = guitarObject && guitarSound
     ? guitarView(guitarObject, camera)
     : null;
@@ -353,16 +425,7 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
       camera, canvas, guitar: guitarObject, sound: guitarSound,
       onRequest: () => {
         if (openKey || flight.flying || guitar.active) return;
-        flight.to(guitarAnchor, 0);
-        picking.setEnabled(false);
-        controls.enabled = false;
-        // Menu, Contact and Sound stay, as over the chess board; the name, the blurb and
-        // the view button go.
-        moveDock(() => document.body.classList.add('dock-only'));
-        backBtn.hidden = false;
-        closeMenu();
-        flight.setDrift(0, 0);
-        guitar.enter();
+        playGuitar();
       },
       onExit: () => leaveGuitar(),
     })
@@ -386,6 +449,7 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
   /** Run once a frame from the render loop, before `renderer.render`. */
   const update = (dt = 0) => {
     flight.update();
+    cubeGame?.update(dt);
     picking.update();
     // A section with pieces of its own in motion — the chess game's — moves them here.
     for (const group of Object.values(onProp)) group.update?.(dt);
@@ -486,6 +550,12 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
     flight.fly(position, target, 'View — desk');
   }
 
+  /** The desk view worked out again for a screen turned to another shape — see `flight.reframe`. */
+  const reframe = ({ position, target }) => {
+    flight.reframe(position, target);
+    if (cubeGame?.active) flight.to(cubeGame.anchor());
+  };
+
   /**
    * The blurb while the room is orbited (`body.orbiting`, set by `main.js`): `dismiss`
    * drops a droplet still playing so the pane just slides away under its stylesheet,
@@ -505,12 +575,14 @@ export function setupResume({ scene, camera, renderer, controls, model, onSound,
    *  full frame rate up while it is. */
   const isFlying = () => flight.moving;
   /** Whether anything the resume owns is moving: the camera, or a section's own pieces. */
-  const isBusy = () => flight.moving || Object.values(onProp).some((group) => group.busy?.());
+  const isBusy = () => flight.moving || cubeGame?.moving || Object.values(onProp).some((group) => group.busy?.());
+  /** Whether a section's own pieces are moving, so `main.js` keeps their shadows with them. */
+  const piecesMoving = () => cubeGame?.moving || Object.values(onProp).some((group) => group.moving?.());
 
   const lockZoomOut = (minPolar) => flight.lockZoomOut(minPolar);
   const pokeIdle = () => flight.pokeIdle();
   return {
-    update, open, intro, isFlying, isBusy, lockZoomOut, pokeIdle, blurb,
+    update, open, intro, reframe, isFlying, isBusy, piecesMoving, lockZoomOut, pokeIdle, blurb,
     get openKey() { return openKey; },
     get playingGuitar() { return guitar?.active ?? false; },
   };
@@ -574,8 +646,8 @@ const MENU_ORDER = [
 
 /**
  * The dock: a Menu button that opens the sheet of sections, Contact as an icon on its
- * own, a sound button that mutes the room's ambient sound (the printer's motors — the
- * guitar and the phone are played on purpose and keep their own controls), and a view
+ * own, a sound button that mutes the printer's motors (and nothing else — every other
+ * sound in the room keeps playing), and a view
  * button that swaps between the desk and the wide shot: a camera while the room is at
  * the desk, play while it is up at the wide shot — with a theme button between the
  * last two that flips the room's paper light ↔ dark. `onSound(muted)` is told each press
@@ -591,7 +663,7 @@ function buildDock(dock, keys, anchors, onSound, onView) {
   const menu = document.getElementById('menu');
 
   const menuBtn = document.createElement('button');
-  menuBtn.className = 'nav-btn sketch';
+  menuBtn.className = 'nav-btn surface';
   menuBtn.id = 'menu-btn';
   menuBtn.setAttribute('aria-expanded', 'false');
   menuBtn.innerHTML = `${ICONS.list}<span>Menu</span>`;
@@ -599,7 +671,7 @@ function buildDock(dock, keys, anchors, onSound, onView) {
 
   if (keys.includes('contact')) {
     const contact = document.createElement('button');
-    contact.className = 'nav-btn is-icon sketch';
+    contact.className = 'nav-btn is-icon surface';
     contact.setAttribute('data-open', 'contact');
     contact.setAttribute('aria-label', 'Contact');
     contact.innerHTML = ICONS.link;
@@ -607,11 +679,11 @@ function buildDock(dock, keys, anchors, onSound, onView) {
   }
 
   const sound = document.createElement('button');
-  sound.className = 'nav-btn is-icon sketch';
+  sound.className = 'nav-btn is-icon surface';
   sound.id = 'sound-btn';
   const showSound = (muted) => {
     sound.innerHTML = muted ? ICONS.volumeOff : ICONS.volumeUp;
-    sound.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+    sound.setAttribute('aria-label', muted ? 'Unmute printer' : 'Mute printer');
     sound.setAttribute('aria-pressed', String(muted));
   };
   // Starts from the choice kept on an earlier visit (`sound.js`), which the printer
@@ -630,7 +702,7 @@ function buildDock(dock, keys, anchors, onSound, onView) {
   // press would take the room — the moon on light paper, the sun on dark — and keeps
   // up with a device switch as well as its own presses.
   const theme = document.createElement('button');
-  theme.className = 'nav-btn is-icon sketch';
+  theme.className = 'nav-btn is-icon surface';
   theme.id = 'theme-btn';
   const showTheme = (current) => {
     const dark = current === 'dark';
@@ -640,13 +712,16 @@ function buildDock(dock, keys, anchors, onSound, onView) {
   };
   showTheme(currentTheme());
   onThemeChange(showTheme);
-  theme.addEventListener('click', () => toggleTheme());
+  theme.addEventListener('click', () => {
+    toggleTheme();
+    markSeen('theme');
+  });
   dock.appendChild(theme);
 
   // The view button. Starts as the camera: the dock first shows once the intro has
   // landed at the desk.
   const view = document.createElement('button');
-  view.className = 'nav-btn is-icon sketch';
+  view.className = 'nav-btn is-icon surface';
   view.id = 'play-btn';
   view.addEventListener('click', () => onView?.());
   dock.appendChild(view);
@@ -774,7 +849,7 @@ function setupMenu(menu, button) {
         circle: 44,
         // Up from the dock at the foot of a phone; down from it anywhere else,
         // including a phone reading a section, where the dock sits at the top.
-        origin: SHEET.matches && !document.body.classList.contains('reading') ? 'left bottom' : 'left top',
+        origin: SHEET.matches && !document.body.matches('.reading, .playing-cube') ? 'left bottom' : 'left top',
         label: [...menu.children],
         soft: true,
         duration: 520,

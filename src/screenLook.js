@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { currentLook } from './look.js';
-import { BASE, DARK, LIGHT } from './palette.js';
+import { DARK, LIGHT } from './palette.js';
 import { tonePaint } from './style.js';
 
 /**
@@ -93,7 +92,6 @@ function merge(base, over) {
  * be put back by `overrides`.
  */
 export function forLook(table, overrides) {
-  if (currentLook() === 'sketch') return table;
   return merge(toneDeep(table), overrides);
 }
 
@@ -102,11 +100,11 @@ const css = (hex, alpha) => (alpha === undefined
   : `rgba(${(hex >> 16) & 255}, ${(hex >> 8) & 255}, ${hex & 255}, ${alpha})`);
 
 /**
- * The screens' accent in the Paralives look, per theme: blue, a step lighter on a light
- * screen and a step darker on a dark one, as a colour, a wash and a hairline — and
- * `lit`, a lit button.
+ * The screens' accent in the Paralives look, per theme: the brand cyan — as text its
+ * darker, readable shade on a light screen — as a colour, a wash and a hairline; `lit`,
+ * a lit button, and `onLit`, the glyph on it (black, as on the page's cyan pills).
  */
 export const ACCENT = {
-  light: { accent: css(LIGHT.accent), accentTint: css(LIGHT.accent, 0.12), accentLine: css(LIGHT.accent, 0.35), lit: css(BASE.blue) },
-  dark: { accent: css(DARK.accent), accentTint: css(DARK.accent, 0.14), accentLine: css(DARK.accent, 0.35), lit: css(BASE.blue) },
+  light: { accent: css(LIGHT.accentInk), accentTint: css(LIGHT.accent, 0.12), accentLine: css(LIGHT.accent, 0.35), lit: css(LIGHT.accent), onLit: css(LIGHT.onAccent) },
+  dark: { accent: css(DARK.accentInk), accentTint: css(DARK.accent, 0.14), accentLine: css(DARK.accent, 0.35), lit: css(DARK.accent), onLit: css(DARK.onAccent) },
 };

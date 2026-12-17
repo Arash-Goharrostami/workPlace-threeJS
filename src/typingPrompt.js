@@ -115,7 +115,7 @@ function openKeyboard() {
 
   return {
     strike() {
-      if (!buffer || context.state !== 'running') return;
+      if (!buffer ||context.state !== 'running') return;
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = 1 + (Math.random() * 2 - 1) * 0.04;

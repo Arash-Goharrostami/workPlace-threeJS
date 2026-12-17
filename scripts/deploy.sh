@@ -42,10 +42,10 @@ sync() {
 sync --exclude '*' --include 'assets/*' \
   --cache-control 'public, max-age=31536000, immutable'
 sync --exclude '*' --include 'models/*' --include 'textures/*' --include 'audio/*' \
-  --include 'fonts/*' --include 'draco/*' --include 'skillsIcon/*' --include 'icons/*' \
+  --include 'fonts/*' --include 'draco/*' --include 'basis/*' --include 'stockfish/*' --include 'skillsIcon/*' --include 'icons/*' \
   --cache-control 'public, max-age=604800'
 sync --exclude 'assets/*' --exclude 'models/*' --exclude 'textures/*' --exclude 'audio/*' \
-  --exclude 'fonts/*' --exclude 'draco/*' --exclude 'skillsIcon/*' --exclude 'icons/*' \
+  --exclude 'fonts/*' --exclude 'draco/*' --exclude 'basis/*' --exclude 'stockfish/*' --exclude 'skillsIcon/*' --exclude 'icons/*' \
   --cache-control 'public, max-age=0, must-revalidate'
 
 trap - ERR

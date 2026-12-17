@@ -3,9 +3,9 @@ import { maxAnisotropy } from './textures.js';
 import { screenPalette, SCREEN_FONT, SCREEN_FACE, TEXT_SCALE, drawGlyph } from './phoneScreen.js';
 import { loadFace } from './fonts.js';
 import { onThemeChange } from './theme.js';
-import { currentLook } from './look.js';
 import { forLook, toneCss } from './screenLook.js';
 import { LIGHT } from './palette.js';
+import { markSeen } from './seen.js';
 
 /**
  * The Now Playing card on the iPhone's screen — the iOS media widget, built the way the
@@ -35,14 +35,8 @@ import { LIGHT } from './palette.js';
  */
 const TEXT_FONT = SCREEN_FONT;
 
-/**
- * The Paralives look (`look.js`): the card and its buttons lose their ink rims, the play
- * button is a filled blue circle with a cream glyph — the page's primary pill — the other
- * buttons sit on a blue wash, and the bars fill in the accent.
- */
-const PARALIVES = currentLook() !== 'sketch';
-/** The glyph on a filled blue button: the page's cream. */
-const ON_ACCENT = `#${LIGHT.card.toString(16).padStart(6, '0')}`;
+/** The glyph on a filled cyan button: black, as on the page's pills. */
+const ON_ACCENT = `#${LIGHT.onAccent.toString(16).padStart(6, '0')}`;
 
 /**
  * The covers' colours: the wash a track without art of its own gets, its mark, and the
@@ -55,7 +49,7 @@ const COVER = forLook({
   blank: '#d9d6d0',
   blankMark: 'rgba(30, 27, 22, 0.55)',
 });
-const coverColour = currentLook() === 'sketch' ? (colour) => colour : toneCss;
+const coverColour = toneCss;
 
 /** The card, and the margin the parts keep inside it. */
 const CARD_W = 0.065;           // near the screen's full width, a small margin each side
@@ -71,9 +65,8 @@ const LEFT = CARD_W / 2 - PAD;    // in x, and the screen's left is +x
 const RIGHT = -LEFT;
 
 /**
- * The card is drawn in the sketch theme's screen palette (`phoneScreen.js`): a flat card
- * with an ink outline where iOS has Liquid Glass, and its type and glyphs in the theme's
- * ink. Text is given as `'ink'` or `'dim'` and resolved when drawn, so a theme switch
+ * The card is drawn in the screen palette (`phoneScreen.js`): a soft card where iOS has
+ * Liquid Glass, and its type and glyphs in the theme's ink. Text is given as `'ink'` or `'dim'` and resolved when drawn, so a theme switch
  * can draw it again in the other theme's colours.
  */
 const colour = (fill) => (fill === 'dim' ? screenPalette().dim : fill === 'ink' ? screenPalette().ink : fill);
@@ -113,7 +106,7 @@ export function buildPhonePlayer(parent, { screenY }) {
   const ART = 0.0115;
   const artX = LEFT - ART / 2;
   const artZ = TOP - PAD - ART / 2;
-  const art = canvasPanel(group, ART, ART, 512, 512, 'iphone-player-art');
+  const art = canvasPanel(group, ART, ART, 128, 128, 'iphone-player-art');
   art.mesh.position.set(artX, Y.art, artZ);
 
   // ---- device line, title, artist ----------------------------------------
@@ -255,6 +248,7 @@ export function buildPhonePlayer(parent, { screenY }) {
     setPlaying(value) {
       if (value === playing) return;
       playing = value;
+      if (playing) markSeen('music');
       if (!spinner) drawPlayGlyph(play, playing);
     },
 
@@ -311,11 +305,11 @@ function bar(parent, { name, width, z, Y, knobColor, knobR }) {
   const fillMat = keep(new THREE.MeshBasicMaterial({ name: `${name}_fill` }));
   const knobMat = keep(new THREE.MeshBasicMaterial({ name: `${name}_knob` }));
   const paint = () => {
-    const { glyph, glyphDim, accent } = screenPalette();
+    const { glyphDim, accent } = screenPalette();
     trackMat.color.set(glyphDim);
-    // In the Paralives look the filled part and the knob are the accent.
-    fillMat.color.set(PARALIVES ? accent : glyph);
-    knobMat.color.set(PARALIVES ? accent : glyph);
+    // The filled part and the knob are the accent.
+    fillMat.color.set(accent);
+    knobMat.color.set(accent);
   };
   paint();
 
@@ -528,13 +522,10 @@ function drawCover({ ctx, canvas, tex }, image) {
   const { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   ctx.save();
-  rounded(ctx, w, h);
+  rounded(ctx, w, h, { radius: w * 0.1 });
   ctx.clip();
   ctx.drawImage(image, 0, 0, w, h);
   ctx.restore();
-  // A hairline of light round the cover, so it sits on the glass like the tiles do.
-  rounded(ctx, w, h);
-  rim(ctx, w, h, w * 0.012);
   tex.needsUpdate = true;
 }
 
@@ -545,7 +536,6 @@ function drawArtSpinner({ ctx, canvas, tex }, seconds) {
   rounded(ctx, w, h);
   ctx.fillStyle = COVER.blank;
   ctx.fill();
-  rim(ctx, w, h, w * 0.012);
   const from = seconds * Math.PI * 2;
   ctx.strokeStyle = COVER.blankMark;
   ctx.lineWidth = w * 0.035;
@@ -640,7 +630,7 @@ function drawSpinner({ ctx, canvas, tex }, seconds) {
   ctx.clearRect(0, 0, w, h);
   disc(ctx, w, h, { primary: true });
   const from = seconds * Math.PI * 2;
-  ctx.strokeStyle = PARALIVES ? ON_ACCENT : screenPalette().ink;
+  ctx.strokeStyle = ON_ACCENT;
   ctx.lineWidth = w * 0.09;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -650,71 +640,54 @@ function drawSpinner({ ctx, canvas, tex }, seconds) {
 }
 
 /**
- * Every button on the card: a flat disc with the glyph set into it in the card's ink. `fit` is the glyph's box as a
- * share of the tile; the disc itself fills the tile. `primary` is the play button, filled blue in the Paralives look.
+ * Every button on the card: a disc with the glyph set into it. `fit` is the glyph's box as a
+ * share of the tile; the disc itself fills the tile. `primary` is the play button, filled cyan.
  */
 function drawDisc(panel, name, { fit = 0.45, primary = false } = {}) {
   const { ctx, canvas } = panel;
   const { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   disc(ctx, w, h, { primary });
-  const fill = PARALIVES ? (primary ? ON_ACCENT : screenPalette().accent) : 'ink';
+  const fill = primary ? ON_ACCENT : screenPalette().accent;
   drawIcon(panel, name, { fit, fill, clear: false });
 }
 
-/**
- * The disc under every glyph: the card's own flat fill, round, its edge inked — or in the
- * Paralives look, no edge: the accent for the `primary` button, its wash for the rest.
- */
+/** The disc under every glyph: the accent for the `primary` button, its wash for the rest. */
 function disc(ctx, w, h, { primary = false } = {}) {
   const lw = w * 0.04;
   ctx.beginPath();
   ctx.arc(w / 2, h / 2, w * 0.47 - lw / 2, 0, Math.PI * 2);
-  const { card, lit, accentTint } = screenPalette();
-  ctx.fillStyle = PARALIVES ? (primary ? lit : accentTint) : card;
+  const { lit, accentTint } = screenPalette();
+  ctx.fillStyle = primary ? lit : accentTint;
   ctx.fill();
-  rim(ctx, w, h, lw);
-}
-
-/** An ink edge: the current path stroked in the sketch theme's line; none where the palette has no line. */
-function rim(ctx, w, h, width) {
-  if (!screenPalette().line) return;
-  ctx.strokeStyle = screenPalette().line;
-  ctx.lineWidth = width;
-  ctx.stroke();
 }
 
 /**
- * The card's pane: a flat card in the theme's fill, a little see-through, its edge
- * inked. `radius` is the corner as a share of the canvas's width.
- *
- * In the Paralives look a soft cream card instead: rounder, no ink, a light wash down
- * from its top edge and a faint bright rim, so it parts from the wallpaper the way the
- * page's cards part from the room — by light, not by a line.
+ * The card's pane: a soft card in the theme's fill, a little see-through, with a light
+ * wash down from its top edge and a faint bright rim, so it parts from the wallpaper the
+ * way the page's cards part from the room — by light, not by a line. `radius` is the
+ * corner as a share of the canvas's width.
  */
 function drawGlass({ ctx, canvas, tex }, { radius }) {
   const { width: w, height: h } = canvas;
   ctx.clearRect(0, 0, w, h);
   const line = w * 0.008;
   // Never more than half the short side, so a thin pane (the dock) stays a pill.
-  const corner = Math.min(w * radius * (PARALIVES ? 1.3 : 1), Math.min(w, h) / 2 - line);
+  const corner = Math.min(w * radius * 1.3, Math.min(w, h) / 2 - line);
   rounded(ctx, w, h, { radius: corner, inset: line / 2 });
   ctx.fillStyle = screenPalette().card;
   ctx.fill();
-  if (PARALIVES) {
-    const light = ctx.createLinearGradient(0, 0, 0, h);
-    light.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
-    light.addColorStop(Math.min(1, (w * 0.12) / h), 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = light;
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.lineWidth = line * 1.5;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.stroke();
-    ctx.restore();
-  }
-  rim(ctx, w, h, line);
+  const light = ctx.createLinearGradient(0, 0, 0, h);
+  light.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+  light.addColorStop(Math.min(1, (w * 0.12) / h), 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = light;
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.lineWidth = line * 1.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.stroke();
+  ctx.restore();
   tex.needsUpdate = true;
 }
 

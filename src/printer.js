@@ -4,7 +4,6 @@ import { sketchObject, STYLE } from './sketch.js';
 import { setupPrinterJob } from './printerJob.js';
 import { setupPrinterSound } from './printerSound.js';
 import { soundMuted } from './sound.js';
-import { currentLook } from './look.js';
 
 /**
  * The open-frame 3D printer standing on the desk's free right-hand arm — a gantry, a
@@ -108,7 +107,7 @@ export async function addPrinter(parent, deskBox, stand) {
   printer.updateMatrixWorld(true);
 
   const sound = setupPrinterSound(printer);
-  // A room muted on an earlier visit starts muted (`sound.js`).
+  // A printer muted on an earlier visit starts muted (`sound.js`).
   sound.setMuted(soundMuted());
   printer.userData.update = setupPrinterJob(printer, sound).update;
   printer.userData.startSound = sound.start;
@@ -131,7 +130,7 @@ export async function loadPrinter() {
     if (node.isMesh) node.castShadow = true;
   });
   // The atlas's tones by look: the sketch's paints, or the Paralives look's.
-  const { palette } = currentLook() === 'sketch' ? STYLE.printer : STYLE.printer.paralives;
+  const { palette } = STYLE.printer.paralives;
   sketchObject(printer, STYLE.printer, {
     byMap: { [MATERIAL]: { palette, perVertex: true } },
     // Its touch screen glows from the same material as the frame: not a display to
@@ -193,7 +192,7 @@ function paintBed(printer) {
     v.fromBufferAttribute(position, i).applyMatrix4(toPrinter);
     inside.set(root, (inside.get(root) ?? true) && BED.containsPoint(v));
   }
-  const bed = new THREE.Color((currentLook() === 'sketch' ? STYLE.printer : STYLE.printer.paralives).bed);
+  const bed = new THREE.Color(STYLE.printer.paralives.bed);
   for (let i = 0; i < count; i++) {
     if (inside.get(find(i))) colour.setXYZ(i, bed.r, bed.g, bed.b);
   }

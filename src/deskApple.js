@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadFace } from './fonts.js';
 import { loadGLB } from './gltfLoader.js';
 import { buildIphone15Pro } from './iphone15Pro.js';
 import { dressWatchFace } from './watchFace.js';
@@ -39,14 +40,14 @@ const SCALE = 100;
  * follows the display rather than sitting at fixed coordinates. +z is towards the
  * front of the desk.
  *
- * The free desk in front of the riser runs about x −95…0, z −93…−40, which these two
- * rows fit inside: the iPad and phone at the back, the watch and pencil ahead of them.
+ * The iPad and Pencil lie right of the display, where the paper tablet used to be;
+ * the phone and watch keep their places.
  */
 const LAYOUT = {
-  ipad: { x: -11.1, z: 48.7 },
+  ipad: { x: 75.6, z: 48.7 },
   iphone: { x: 45.8, z: 52.9 },
   watch: { x: 52.2, z: 49.8 },
-  pencil: { x: 3.4, z: 54 },
+  pencil: { x: 58.0, z: 53.8 },
 };
 
 /**
@@ -55,10 +56,10 @@ const LAYOUT = {
  * the phone just knocked off square. Applied after seating, so a turn moves nothing.
  */
 const YAW = {
-  ipad: 104.7,
+  ipad: 78.4,
   iphone: -8.7,
   watch: 95.6,
-  pencil: 96,
+  pencil: 93.8,
 };
 
 /** The iPad's display: the material its screen is drawn on. */
@@ -108,6 +109,7 @@ export async function addDeskApple(parent, deskBox, display) {
     }
   }
 
+  addMusicNote(parent);
   return placed;
 }
 
@@ -214,4 +216,56 @@ function restOnDesk(object, surfaceY, x, z) {
   const origin = parent.worldToLocal(new THREE.Vector3());
   object.position.copy(parent.worldToLocal(delta).sub(origin));
   object.updateMatrixWorld(true);
+}
+
+
+/** Keep the note beside the phone without changing the phone's camera bounds. */
+function addMusicNote(parent) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 768;
+  const ctx = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const paint = () => {
+    ctx.clearRect(0, 0, 768, 768);
+    const paper = ctx.createLinearGradient(0, 0, 0, 768);
+    paper.addColorStop(0, '#ffeb86');
+    paper.addColorStop(0.13, '#ffeb86');
+    paper.addColorStop(0.14, '#fff3a7');
+    paper.addColorStop(1, '#ffe986');
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, 768, 768);
+    ctx.fillStyle = '#243653';
+    ctx.font = '600 86px Caveat, cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('I share a new song', 384, 218, 688);
+    ctx.fillText('every day on my', 384, 316, 688);
+    ctx.fillText('Telegram channel.', 384, 414, 688);
+
+    // A looping pen stroke ending level with the Music Channel icon.
+    ctx.strokeStyle = '#2362a1';
+    ctx.lineWidth = 12;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(194, 505);
+    ctx.bezierCurveTo(238, 678, 477, 684, 446, 536);
+    ctx.bezierCurveTo(422, 435, 264, 578, 697, 620);
+    ctx.moveTo(631, 556);
+    ctx.lineTo(701, 620);
+    ctx.lineTo(618, 667);
+    ctx.stroke();
+    texture.needsUpdate = true;
+  };
+  paint();
+  loadFace('Caveat').then(paint);
+
+  const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+  material.userData.keepColor = true;
+  const note = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.066), material);
+  note.name = 'MusicChannelNote';
+  // Editor coordinates are world-space, with YXZ rotation.
+  note.position.set(34.1, 85.8, -63.2);
+  note.rotation.set(-Math.PI / 2, THREE.MathUtils.degToRad(-0.9), 0, "YXZ");
+  note.scale.setScalar(100);
+  parent.attach(note);
 }

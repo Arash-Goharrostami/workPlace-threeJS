@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
 
 /**
- * A second set of books on the desk's right: four closed ones among the pile, and one
- * lying open in front of it.
+ * One open book on the desk's left, dressed as the car magazine (`magazine.js`). The set's
+ * four closed books stood on the desk's right until the bench instruments
+ * (`instruments.js`) took their place; their nodes are still in the file.
  * Run `npm run convert Books_Set_1` to (re-)import the model, then
  *
  *     npm run shrink -- booksSet1 128 85 --no-textures --keep-textures Book_Mat \
@@ -32,7 +32,7 @@ const OPEN_BOOK = 'Open_Book_2';
 const PAGES = 'Book_Pages';
 
 /**
- * The five books used, in world centimetres and degrees, rotation in the editor readout's
+ * The books used, in world centimetres and degrees, rotation in the editor readout's
  * `YXZ` order. Absolute, like the room's other dressed props: move the desk and they
  * stay where they are, and re-dressing them in edit mode is how they follow.
  *
@@ -44,12 +44,6 @@ const PAGES = 'Book_Pages';
  * `position` y is ignored and taken from that book's top.
  */
 const BOOKS = [
-  // Two closed books stacked beside the IELTS pile, with Legendary on top of them.
-  { name: 'Set_Book_1', node: 'Book_1', across: 16, position: [135.0, 86.8, -45.7], rotation: [0, -179.7, 90], scale: [0.875, 0.875, 0.875] },
-  { name: 'Set_Book_2', node: 'Book_2', across: 15, stackOn: 'Set_Book_1', position: [136.3, 0, -45.5], rotation: [0, 4.7, 90], scale: [0.908, 0.908, 0.908] },
-  { name: 'Set_Book_3', node: 'Book_3', across: 17, position: [132.0, 85.5, -44.9], rotation: [0, -171.3, 90] },
-  // Under Daisy Darker.
-  { name: 'Set_Book_4', node: 'Book_4', across: 16, position: [134.1, 85.5, -23.9], rotation: [0, 164.6, 90] },
   // The one open book, lying on the left side of the desk — dressed as the car
   // magazine by `magazine.js`, which finds it by this name.
   { name: 'Set_OpenBook_2', node: 'Open_Book_2', across: 20, position: [-50.1, 85.5, -65.7], rotation: [0, 7.6, 0], scale: [1.189, 1.067, 1.196] },
@@ -65,10 +59,8 @@ export async function addBooksSet(parent) {
     node.material = node.material.clone();
     node.material.name = PAGES;
   });
-  // Sketched once, before the books are pulled apart: each is a mesh of its own, so
-  // each is its own part in the ink, and the copies below carry the paint with them.
-  // The covers' tones by look: the sketch's paints, or the Paralives look's accents.
-  const palette = currentLook() === 'sketch' ? STYLE.booksSet.palette : STYLE.booksSet.paralives.palette;
+  // Styled once, before the books are pulled apart, so the copies below carry the paint.
+  const { palette } = STYLE.booksSet.paralives;
   sketchObject(gltf.scene, STYLE.booksSet, { byMap: { Book_Mat: { palette, facets: true } } });
   const books = new Map();
 

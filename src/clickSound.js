@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { onObjectClick } from './canvasClick.js';
 
 /**
  * Click one of `objects` and it plays `url` — a sound and nothing else. Clicked again
@@ -7,9 +7,6 @@ import * as THREE from 'three';
  * Like the other props with a click of their own, it listens on the canvas itself and
  * casts against its objects alone.
  */
-
-/** Same as `picking.js`: a press and release further apart than this is an orbit drag. */
-const CLICK_SLOP = 4;
 
 const spread = (limit) => (Math.random() * 2 - 1) * limit;
 
@@ -46,28 +43,7 @@ export function setupClickSound({ camera, canvas, objects, url, volume = 0.3, pi
     };
   };
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  const hits = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObjects(targets, true).length > 0;
-  };
-
-  let pressed = null;
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-    if (!hits(event)) return;
+  onObjectClick(canvas, camera, targets, () => {
     play().catch((error) => console.warn(`[click sound] ${url} failed`, error));
   });
 }

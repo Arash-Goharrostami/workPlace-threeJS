@@ -48,19 +48,23 @@ export function applyWallMaterials(model) {
  * Writes a world-space planar mapping over the mesh's `uv`, using two world axes and
  * a fixed span in scene units — so the grain stays the same size whatever the surface
  * measures, rather than stretching to fit it. `channels` names the UV sets to fill;
- * three reads `aoMap` from `uv1`, so a material with AO needs both.
+ * three reads `aoMap` from `uv1`, so a material with AO needs both. `fit` instead
+ * spans the box 0…1 on each axis, as a baked texture over the whole surface needs.
  */
-export function projectPlanarUVs(mesh, { uAxis, vAxis, span, channels = ['uv'] }) {
+export function projectPlanarUVs(mesh, { uAxis, vAxis, span, fit = false, channels = ['uv'] }) {
   const geometry = mesh.geometry;
   const position = geometry.attributes.position;
   const box = new THREE.Box3().setFromObject(mesh);
+  const size = box.getSize(new THREE.Vector3());
+  const uSpan = fit ? Math.max(size[uAxis], 1e-6) : span;
+  const vSpan = fit ? Math.max(size[vAxis], 1e-6) : span;
 
   const vertex = new THREE.Vector3();
   const uv = new Float32Array(position.count * 2);
   for (let i = 0; i < position.count; i++) {
     vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-    uv[i * 2] = (vertex[uAxis] - box.min[uAxis]) / span;
-    uv[i * 2 + 1] = (vertex[vAxis] - box.min[vAxis]) / span;
+    uv[i * 2] = (vertex[uAxis] - box.min[uAxis]) / uSpan;
+    uv[i * 2 + 1] = (vertex[vAxis] - box.min[vAxis]) / vSpan;
   }
 
   for (const channel of channels) {

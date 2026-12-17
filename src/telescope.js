@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
 import { piecesOf, paint } from './facePaint.js';
 
 /**
@@ -10,7 +9,8 @@ import { piecesOf, paint } from './facePaint.js';
  *
  * The source is a Sketchfab download (`tmp/3DObjects/Telescope_Saxon-…`, "Telescope
  * Saxon"), already a GLB, copied to `public/models/telescope.glb` and brought down with
- * `npm run shrink telescope`: 2.72 MB → 131 KB. It came without its maps — one grey
+ * `npm run shrink telescope 1024 80 0.7`: 2.72 MB → 82 KB, 50k → 25k triangles (the
+ * pieces `piecesOf()` finds, the three legs among them, survive it). It came without its maps — one grey
  * material for the whole instrument and a black one for the glass — so in the Paralives
  * look it is painted per piece instead (`paintTelescope()`), in the source's own colours:
  * a black tube and finder, a dark metal mount, silver aluminium legs on black feet, and a
@@ -81,7 +81,7 @@ export async function loadTelescope(parent) {
   const scale = HEIGHT / (box.max.y - box.min.y);
   if (body) extendLegs(body.geometry);
   sketchObject(telescope, STYLE.telescope);
-  if (body && currentLook() !== 'sketch') paintTelescope(body);
+  if (body) paintTelescope(body);
   telescope.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;

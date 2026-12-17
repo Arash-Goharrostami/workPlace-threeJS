@@ -1,15 +1,15 @@
 /**
  * The Paralives theme's colours, in one place for the scene and the page alike (see
  * `docs/paralivesStyle.md`). The game's palette, cooled: misty whites, a blue-grey wall,
- * greyed oak and pastels pulled toward blue, with a blue accent; the darkest colour
- * anywhere is `cocoa`, now the previous theme's slate navy rather than brown. The warm,
- * yellow version pulled the whole room orange. The names are the old ones (`cream`,
- * `honey`, `butter`…) so their uses did not have to move; read them as roles.
+ * greyed oak and pastels pulled toward blue; the darkest colour in the room is `cocoa`,
+ * the previous theme's slate navy. The names are the old ones (`cream`, `honey`,
+ * `butter`…) so their uses did not have to move; read them as roles.
  *
  * `BASE` holds what an object is painted. `LIGHT` and `DARK` hold what changes with
- * `theme.js`: the paper outside the room, the chrome's cards and text, and the lights —
- * the light theme a touch warm, the dark one cool and blue. `THEME_TINT` moves every
- * object's colour with the theme the same way (`paralivesMaterial.js`).
+ * `theme.js` — the paper outside the room, the chrome, the screens' accent and the
+ * lights — in the brand palette: Black #05080B, Slate #0E1A24, Cyan #00B4F0 and White,
+ * an icy paper by day and black and slate by night. `THEME_TINT` moves every object's
+ * colour with the theme (`paralivesMaterial.js`).
  *
  * The page gets the same values as CSS custom properties, `--p-<name>` (and each as an
  * `r, g, b` triplet, `--p-<name>-rgb`, for a see-through shade of it), written into
@@ -30,8 +30,8 @@ export const BASE = {
   honey: 0xa8977f,
   honeyDeep: 0x86765f,
   walnut: 0x66534a,
-  // The accent, a soft blue (no green anywhere): as it is, pressed (and as text on
-  // light cards), and as a wash.
+  // The old UI accent, a soft blue; still the chair's fabric (`materialRecipes.js`).
+  // The UI and the screens take `accent` from `LIGHT`/`DARK` now.
   blue: 0x7f9cc6,
   blueDeep: 0x5b79a8,
   blueSoft: 0xd6e0ef,
@@ -58,51 +58,60 @@ export const BASE = {
   cocoa: 0x323848,
 };
 
-/** Day: the paper, the chrome and the lights in the light theme, a touch warm. */
+/** Day: a pale icy paper, white cards, black ink and the cyan accent. */
 export const LIGHT = {
-  paper: 0xf2f1ee,
-  card: 0xfbfaf7,
-  cardHover: 0xefede8,
-  ink: 0x2e3442,
-  inkDim: 0x596071,
-  inkFaint: 0x8a90a0,
-  // A step lighter than `blueDeep`, still holding cream text on the Start pill.
-  accent: 0x6f92c8,
-  // The tint of every shadow, in the room and under a card: a blue slate, not black.
-  shadow: 0x4b536a,
-  // White sun with the faintest warmth; a cool sky; a neutral bounce off the floor.
-  keyLight: 0xfff4e6,
-  skyLight: 0xdde6f2,
-  groundLight: 0xd6d5d2,
-  lampLight: 0xffe8cc,
+  paper: 0xeaf6fd,
+  card: 0xffffff,
+  cardHover: 0xe3f5fc,
+  ink: 0x05080b,
+  inkDim: 0x3a4a58,
+  inkFaint: 0x5f6f7c,
+  // Cyan, as a fill (Start, a lit button, the bar); text on it is `onAccent`, black.
+  accent: 0x00b4f0,
+  // Cyan as text on white is 2.4:1, so text in the accent takes this darker cyan (5.5:1).
+  accentInk: 0x00709c,
+  onAccent: 0x05080b,
+  // The tint of every shadow, in the room and under a card: slate, lightened. The room
+  // uses only its hue (`paralivesMaterial.js`), and the brand's own slate went too blue.
+  shadow: 0x4a5a68,
+  // White sun; an icy sky; a neutral cool bounce off the floor.
+  keyLight: 0xffffff,
+  skyLight: 0xd9f1fc,
+  groundLight: 0xd3d8dc,
+  lampLight: 0xf4f9ff,
 };
 
-/** The evening: the room lit by its own lamps, the chrome a deep cool navy. */
+/** The evening: the room lit by its own lamps, the chrome black and slate. */
 export const DARK = {
-  paper: 0x1d2231,
-  card: 0x293043,
-  cardHover: 0x333b50,
-  ink: 0xe5e9f1,
-  inkDim: 0xb7bfcf,
-  inkFaint: 0x8890a4,
-  // The blue a step darker by night, with the light ink on it (`paralivesUi.css`).
-  accent: 0x5878ad,
-  shadow: 0x10141e,
-  // Only a faint blue dusk through the window; the lamps do the lighting.
-  keyLight: 0x8c98d0,
-  skyLight: 0x333c58,
-  groundLight: 0x1f2535,
-  // The lamps: a warm white, only a hint of warmth (0xffe0bd read too yellow).
-  lampLight: 0xfff4e8,
+  paper: 0x05080b,
+  card: 0x0e1a24,
+  cardHover: 0x16283a,
+  ink: 0xffffff,
+  inkDim: 0xc5d3de,
+  inkFaint: 0x7d8fa0,
+  // The same cyan by night, black text on it; as text on slate it reads as it is (7.4:1).
+  accent: 0x00b4f0,
+  accentInk: 0x00b4f0,
+  onAccent: 0x05080b,
+  // Not pure black: the room divides by its luma (`paralivesMaterial.js`).
+  shadow: 0x05080b,
+  // Moonlight through the window, pale and cool rather than blue; the lamps do the
+  // lighting. The sky and the ground keep the old fill's brightness, only cool-shifted.
+  keyLight: 0xb9c9d8,
+  skyLight: 0x283c4a,
+  groundLight: 0x18232d,
+  // The lamps: a cool white.
+  lampLight: 0xf4f9ff,
 };
 
 /**
- * Every object's colour times this, by theme (linear RGB): a touch warm by day; darker
- * and bluer at night. Faded with the theme (`paralivesMaterial.js`). Not in the CSS.
+ * Every object's colour times this, by theme (linear RGB): neutral, a hair cool, by
+ * day; darker and toward cyan at night. Faded with the theme (`paralivesMaterial.js`).
+ * Not in the CSS.
  */
 export const THEME_TINT = {
-  light: [1.03, 1.0, 0.96],
-  dark: [0.88, 0.92, 1.0],
+  light: [1.0, 1.0, 1.02],
+  dark: [0.86, 0.93, 1.0],
 };
 
 /** The colours in force for `theme` (`'light'` or `'dark'`, as `currentTheme()` says). */

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
 import { buildCable } from './cable.js';
-import { currentLook } from './look.js';
 import { paintSolderingKit } from './solderingKitPaint.js';
 
 /**
@@ -56,8 +55,8 @@ const TRANSFORM = {
   rotation: [0, -90.1, 0],
 };
 const STATION_TRANSFORM = {
-  position: [106, 85.4, -50.5],
-  rotation: [0, -90.1, 0],
+  position: [127.5, 85.4, -47.0],
+  rotation: [0, -82.2, 0],
 };
 
 /**
@@ -65,14 +64,15 @@ const STATION_TRANSFORM = {
  * leaves the station (its socket, on the back corner) and where it enters the iron (the
  * strain relief at its tail). `via` is the run between them, in world `[x, z]` cm, laid
  * on whatever is under each point — the mat's top or the desk's: out of the socket,
- * along the station's back and in front of the books (`Set_Book_3` starts at x 119.8,
- * z −34.8), and up over the mat's back edge (x 115.1) to the iron, coming into its tail along its axis. Authored, not derived, like the
- * room's other runs: move either prop far and re-dress it in edit mode.
+ * along the station's back to its corner, forward through the gap between the station
+ * and the oscilloscope (a few cm, narrowing toward the front), and up over the mat's
+ * back edge (x 115.1) to the iron, coming into its tail along its axis. Authored, not
+ * derived, like the room's other runs: move either prop far and re-dress it in edit mode.
  */
 const LEAD = {
   socket: [-0.268, 0.017, -0.045],
   tail: [-0.1125, 0.0165, -0.025],
-  via: [[117.6, -47.5], [117.8, -43.5], [117.4, -38.5], [117.2, -35.3], [114.4, -35.6], [108, -36.2], [102.7, -35.5]],
+  via: [[139.4, -45.6], [140.2, -41.7], [136, -38.9], [128, -38.2], [119, -37.6], [114.4, -35.6], [108, -36.2], [102.7, -35.5]],
   /** A silicone lead is about 4 mm across; in cm. */
   radius: 0.2,
   color: 0x15161c,
@@ -93,7 +93,7 @@ export async function loadSolderingKit(parent) {
     });
   }
   sketchObject(kit, STYLE.solderingKit);
-  if (currentLook() !== 'sketch') paintSolderingKit(kit);
+  paintSolderingKit(kit);
   kit.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;

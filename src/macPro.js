@@ -103,7 +103,7 @@ export async function loadMacPro() {
   // Every join between parts is inked whether or not the surface turns there: the
   // housing meets the frame in a groove too fine to show from across the room, which
   // drew as a dashed line otherwise, and the flush logo gets its outline.
-  sketchObject(tower, STYLE.macPro, { hide: INTERNALS, creasesOnly: true });
+  sketchObject(tower, STYLE.macPro, { hide: INTERNALS });
 
   // On the Paralives look's silver the cell's hole is drawn into it and lit with it
   // (`litPrint()`); still held at any distance, still both sides.

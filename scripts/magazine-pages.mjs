@@ -5,16 +5,19 @@
  *
  *     npm run magazine
  *
- * Three spreads, one car each. The left page is the photo, cropped to the page and run
- * to the edges, with the headline over it; the right page is the feature — the whole car,
+ * Three spreads, one American muscle car each. The left page is the photo, cropped to the page and run
+ * to the edges, with the headline over it; the right page is the feature — a second shot of the same car (`feature`),
  * a few lines about it and a spec box. Text is SVG composited by sharp, so the layout
  * lives here and the scene only ever loads six small JPEGs.
  *
  * The photos are Wikimedia Commons files, kept in `tmp/` under their source names, and
  * each is credited on its own page as its licence asks:
- *   - Porsche_911,_EMS_2024,_Essen_(P1032183).jpg — Matti Blume, CC BY-SA 4.0
- *   - Ferrari_296_GTB_DSC_6997.jpg — Alexander Migl, CC BY-SA 4.0
- *   - 1961_Jaguar_E-Type_3,8,_Tour_Auto_2015,_Toulouse.jpg — Handelsgeselschaft, CC BY-SA 4.0
+ *   - 1969_Ford_Mustang_Boss_302_(24691812512).jpg and (24181498224).jpg — Jeremy from Sydney, CC BY 2.0
+ *   - 1970_Dodge_Challenger_R-T_(17006729752).jpg and (16800739947).jpg — Jeremy from Sydney, CC BY 2.0
+ *   - 1969_Chevrolet_Camaro_RS_302_Z28,_white,_rear,_Golden_Super_Cruise_2026-07-04.jpg and
+ *     …_white,_front_right_side,_… — Xnatedawgx, CC BY-SA 4.0
+ * Each pair is one car, shot by one photographer minutes apart.
+ * Each was downsampled to 2400 px wide on arrival.
  */
 import sharp from 'sharp';
 import { mkdir } from 'node:fs/promises';
@@ -31,72 +34,76 @@ const MASTHEAD = 'AUTO REVUE';
 
 const CARS = [
   {
-    file: 'Porsche_911,_EMS_2024,_Essen_(P1032183).jpg',
-    credit: 'Photo: Matti Blume / Wikimedia Commons, CC BY-SA 4.0 (cropped)',
+    file: '1969_Ford_Mustang_Boss_302_(24691812512).jpg',
+    credit: 'Photo: Jeremy from Sydney / Wikimedia Commons, CC BY 2.0 (cropped)',
+    // The right page's photo: the same car from another side.
+    feature: { file: '1969_Ford_Mustang_Boss_302_(24181498224).jpg', credit: 'Photo: Jeremy from Sydney / Wikimedia Commons, CC BY 2.0 (cropped)' },
     // Where the portrait crop for the left page is centred, as a fraction of the width.
-    focus: 0.3,
+    focus: 0.55,
+    accent: '#e0521b',
+    kicker: 'TRANS-AM',
+    make: 'Ford',
+    model: 'Mustang Boss 302',
+    tagline: 'Built for the track, sold for the street.',
+    body: [
+      'Ford built the Boss 302 to homologate its Trans-Am racer:',
+      'a high-revving small block with big-port heads, a front',
+      'spoiler, side stripes and a rev limiter it badly needed.',
+      'Fewer than 1,700 left the line in its first year.',
+    ],
+    specs: [
+      ['Engine', '302 cu in (5.0 L) V8'],
+      ['Power', '290 hp'],
+      ['Gearbox', '4-speed manual'],
+      ['Built in 1969', '1,628'],
+    ],
+    issue: 'ISSUE 01',
+  },
+  {
+    file: '1970_Dodge_Challenger_R-T_(16800739947).jpg',
+    credit: 'Photo: Jeremy from Sydney / Wikimedia Commons, CC BY 2.0 (cropped)',
+    feature: { file: '1970_Dodge_Challenger_R-T_(17006729752).jpg', credit: 'Photo: Jeremy from Sydney / Wikimedia Commons, CC BY 2.0 (cropped)' },
+    focus: 0.4,
+    accent: '#5a8f00',
+    kicker: 'BIG BLOCK',
+    make: 'Dodge',
+    model: 'Challenger R/T',
+    tagline: 'Late to the party, loudest in the room.',
+    body: [
+      'Dodge joined the pony-car fight in 1970, a year after',
+      'everyone else, with a longer, wider car built to swallow',
+      'every big block Chrysler made, up to the 426 Hemi. The R/T',
+      'started at a 383 Magnum and only got angrier from there.',
+    ],
+    specs: [
+      ['Engine', '383 cu in (6.3 L) V8'],
+      ['Power', '335 hp'],
+      ['Options', '440 Magnum, 426 Hemi'],
+      ['Model year', '1970'],
+    ],
+    issue: 'ISSUE 01',
+  },
+  {
+    file: '1969_Chevrolet_Camaro_RS_302_Z28,_white,_front_right_side,_Golden_Super_Cruise_2026-07-04.jpg',
+    credit: 'Photo: Xnatedawgx / Wikimedia Commons, CC BY-SA 4.0 (cropped)',
+    feature: { file: '1969_Chevrolet_Camaro_RS_302_Z28,_white,_rear,_Golden_Super_Cruise_2026-07-04.jpg', credit: 'Photo: Xnatedawgx / Wikimedia Commons, CC BY-SA 4.0 (cropped)' },
+    focus: 0.6,
     accent: '#c8102e',
-    kicker: 'DRIVEN',
-    make: 'Porsche',
-    model: '911 Carrera GTS',
-    tagline: 'Sixty years on, still the benchmark.',
+    kicker: 'TRANS-AM',
+    make: 'Chevrolet',
+    model: 'Camaro Z/28',
+    tagline: 'This is the view its rivals got.',
     body: [
-      'The 992-generation GTS sits right where a 911 makes the most',
-      'sense: sharper than a Carrera S, calmer than a GT3, and quick',
-      'enough to embarrass cars twice its price on a mountain road.',
-      'Rear-engined, rear-biased, and utterly usable every day.',
+      'Chevrolet sold the Z/28 with almost no fanfare: a 302 built',
+      'for the Trans-Am series, a four-speed, quick steering and',
+      'those stripes. Mark Donohue drove one to back-to-back',
+      'titles, and 1969 sales passed 20,000.',
     ],
     specs: [
-      ['Engine', '3.0 L twin-turbo flat-six'],
-      ['Power', '480 PS'],
-      ['0–100 km/h', '3.4 s'],
-      ['Top speed', '311 km/h'],
-    ],
-    issue: 'ISSUE 01',
-  },
-  {
-    file: 'Ferrari_296_GTB_DSC_6997.jpg',
-    credit: 'Photo: Alexander Migl / Wikimedia Commons, CC BY-SA 4.0 (cropped)',
-    focus: 0.62,
-    accent: '#d40000',
-    kicker: 'FIRST LOOK',
-    make: 'Ferrari',
-    model: '296 GTB',
-    tagline: 'Six cylinders and a plug. No apologies.',
-    body: [
-      'Maranello’s first road-going V6 is a plug-in hybrid that',
-      'can glide out of town in silence, then wake a 120-degree',
-      'twin-turbo V6 that revs to 8,500 rpm. Short wheelbase,',
-      'tiny overhangs, and a shape that owes a nod to the 250 LM.',
-    ],
-    specs: [
-      ['Powertrain', '3.0 L V6 + e-motor'],
-      ['Power', '830 cv'],
-      ['0–100 km/h', '2.9 s'],
-      ['Top speed', '330+ km/h'],
-    ],
-    issue: 'ISSUE 01',
-  },
-  {
-    file: '1961_Jaguar_E-Type_3,8,_Tour_Auto_2015,_Toulouse.jpg',
-    credit: 'Photo: Handelsgeselschaft / Wikimedia Commons, CC BY-SA 4.0 (cropped)',
-    focus: 0.3,
-    accent: '#1f6f8b',
-    kicker: 'CLASSIC',
-    make: 'Jaguar',
-    model: 'E-Type 3.8',
-    tagline: 'The most beautiful car ever made?',
-    body: [
-      'Unveiled at Geneva in 1961, the E-Type offered 150 mph for',
-      'a fraction of an Aston or a Ferrari. This one still earns',
-      'its keep, racing the Tour Auto in lightweight livery — long',
-      'bonnet, covered headlamps and a straight-six up front.',
-    ],
-    specs: [
-      ['Engine', '3.8 L straight-six'],
-      ['Power', '265 bhp'],
-      ['0–100 km/h', '7.0 s'],
-      ['Top speed', '240 km/h'],
+      ['Engine', '302 cu in (4.9 L) V8'],
+      ['Power', '290 hp'],
+      ['Gearbox', '4-speed manual'],
+      ['Built in 1969', '20,302'],
     ],
     issue: 'ISSUE 01',
   },
@@ -141,13 +148,13 @@ async function leftPage(car, n) {
   return sharp(photo).composite([{ input: Buffer.from(svg) }]).jpeg({ quality: QUALITY, mozjpeg: true }).toBuffer();
 }
 
-/** The right page: the whole car, a short piece about it and the spec box. */
+/** The right page: the feature photo, a short piece about it and the spec box. */
 async function rightPage(car, n) {
   const PAD = 56;
   const photoW = W - PAD * 2;
   const photoH = Math.round(photoW / 1.75);
   const photoTop = 180;
-  const photo = await sharp(`${SRC}/${car.file}`).resize(photoW, photoH, { fit: 'cover' }).toBuffer();
+  const photo = await sharp(`${SRC}/${car.feature.file}`).resize(photoW, photoH, { fit: 'cover' }).toBuffer();
 
   const bodyTop = photoTop + photoH + 88;
   const specTop = bodyTop + car.body.length * 34 + 28;
@@ -159,7 +166,7 @@ async function rightPage(car, n) {
     <text x="${W - PAD}" y="70" text-anchor="end" font-family="${SANS}" font-size="16" letter-spacing="3" fill="#888">${MASTHEAD}</text>
     <line x1="${PAD}" y1="88" x2="${W - PAD}" y2="88" stroke="#222" stroke-width="2"/>
     <text x="${PAD}" y="150" font-family="${SERIF}" font-style="italic" font-size="38" fill="#111">${esc(car.tagline)}</text>
-    <text x="${PAD}" y="${photoTop + photoH + 24}" font-family="${SANS}" font-size="12" fill="#999">${esc(car.credit)}</text>
+    <text x="${PAD}" y="${photoTop + photoH + 24}" font-family="${SANS}" font-size="12" fill="#999">${esc(car.feature.credit)}</text>
     <text x="${PAD}" y="${photoTop + photoH + 64}" font-family="${SANS}" font-weight="700" font-size="26" fill="#111">${esc(car.make)} ${esc(car.model)}</text>
     ${car.body.map((line, i) => `<text x="${PAD}" y="${bodyTop + i * 34}" font-family="${SERIF}" font-size="21" fill="#333">${esc(line)}</text>`).join('\n    ')}
     <rect x="${PAD}" y="${specTop}" width="${W - PAD * 2}" height="${specRow * car.specs.length + 24}" fill="#111"/>

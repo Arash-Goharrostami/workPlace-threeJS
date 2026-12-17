@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
-import { sketchObject, printMaterial, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
+import { sketchObject, STYLE } from './sketch.js';
 
 /**
  * Swaps the room's low-poly `Chair01_Chair` for the black mesh-back office chair.
@@ -23,31 +22,13 @@ import { currentLook } from './look.js';
  * lit render). Painted flat, the frame shows none of that detail, so it is simplified
  * to about 28 K; the mesh back (`phongE5_0`, 1 K triangles) is kept whole, since a
  * thinner panel let the lumbar support poke through it. The weave map goes — the weave
- * is printed now — and only the frame's small colour map stays, which is what tells the
- * silver gas lift from the black (see `SKETCH_OPTIONS`).
+ * is the shader's — and only the frame's small colour map stays, which is what tells the
+ * silver gas lift from the black (see `loadChair()`).
  */
 export const MODEL_URL = 'models/officeChair.glb';
 
 /** The frame — seat, base, castors, arms, gas lift — one material, toned by its map. */
 const FRAME = 'phongE5';
-/** The mesh back, whose weave is printed in ink. */
-const MESH_BACK = 'phongE5_0';
-
-/**
- * How the sketch theme draws it. The frame is black but for the silver gas lift, which
- * only its colour map tells apart: the light patch of that map, well above this
- * luminance, is painted silver (see `byMap` in `sketchObject()`).
- */
-const SKETCH_OPTIONS = { byMap: { [FRAME]: { threshold: 0.5, light: STYLE.chair.silver } } };
-
-/**
- * The mesh back's weave, printed on the panel in the outline's ink: a diamond grid
- * `pitch` cm apart, drawn finer from afar (`finest`) rather than run into a grey smear.
- * The panel's UVs cover part of the model's atlas; `uv` is that part, and `size` the
- * panel's extent in cm across it, at the room's scale.
- */
-const WEAVE = { pitch: 3.6, finest: 0.18, uv: { u: [0.0075, 0.3645], v: [0.0115, 0.5322] }, size: [47.7, 64.5] };
-
 /** The chair baked into Workplace.glb, which this replaces. */
 const OLD_CHAIR_NAME = 'Chair01_Chair';
 
@@ -150,10 +131,10 @@ export async function replaceChair(model, deskBox, carpet, guitar) {
 }
 
 /**
- * Loads the chair in the sketch theme: the frame painted black and silver, the mesh back
- * a grey panel with its weave printed in ink. In the Paralives look (`look.js`) the frame
- * is charcoal and silver, split off its map the same way, and the back dark grey fabric
- * whose weave is the shader's. As authored — Y-up, on its castors, facing +z — at
+ * Loads the chair: the frame charcoal but for the silver gas lift, which only its colour
+ * map tells apart — the light patch of that map, well above 0.5 luminance, is silver
+ * (see `byMap` in `styleObject()`) — and the mesh back dark grey fabric whose weave is
+ * the shader's. As authored — Y-up, on its castors, facing +z — at
  * the model's own scale.
  */
 export async function loadChair() {
@@ -161,43 +142,11 @@ export async function loadChair() {
   chair.traverse((node) => {
     if (node.isMesh) node.castShadow = true;
   });
-  if (currentLook() !== 'sketch') {
-    const look = STYLE.chair.paralives;
-    sketchObject(chair, { ...STYLE.chair, fill: look.fill }, {
-      byMap: { [FRAME]: { threshold: 0.5, light: look.silver } },
-    });
-    return chair;
-  }
-  sketchObject(chair, STYLE.chair, SKETCH_OPTIONS);
-  chair.traverse((node) => {
-    if (node.isMesh && node.material.name === MESH_BACK) printWeave(node);
+  const look = STYLE.chair.paralives;
+  sketchObject(chair, { ...STYLE.chair, fill: look.fill }, {
+    byMap: { [FRAME]: { threshold: 0.5, light: look.silver } },
   });
   return chair;
-}
-
-/** Prints the mesh back's weave on its panel (see `WEAVE`). */
-function printWeave(mesh) {
-  const { pitch, finest, uv, size: [width, height] } = WEAVE;
-  // The panel's part of the atlas, stretched to the print's 0–1.
-  const du = uv.u[1] - uv.u[0];
-  const dv = uv.v[1] - uv.v[0];
-  const toField = new THREE.Matrix3().set(1 / du, 0, -uv.u[0] / du, 0, 1 / dv, -uv.v[0] / dv, 0, 0, 1);
-  const old = mesh.material;
-  const mat = printMaterial(STYLE.chair.mesh, width, height, (ctx) => {
-    // Two families of diagonals, a diamond grid over the whole panel.
-    const reach = Math.hypot(width, height);
-    ctx.beginPath();
-    for (let d = -reach; d <= reach; d += pitch) {
-      ctx.moveTo(d - reach, -reach);
-      ctx.lineTo(d + reach, reach);
-      ctx.moveTo(d + reach, -reach);
-      ctx.lineTo(d - reach, reach);
-    }
-    ctx.stroke();
-  }, { toField, side: THREE.DoubleSide, finest });
-  mat.name = old.name;
-  old.dispose();
-  mesh.material = mat;
 }
 
 /**

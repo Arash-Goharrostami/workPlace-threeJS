@@ -355,7 +355,7 @@ export async function buildIphone15Pro() {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = screenPalette().ink;
-      c.fillText(text, canvas.width / 2, canvas.height / 2);
+      c.fillText(text, canvas.width / 2, canvas.height / 2, canvas.width * 0.96);
       tex.needsUpdate = true;
     };
     paint();
@@ -381,18 +381,20 @@ export async function buildIphone15Pro() {
     return mesh;
   }
 
-  HOME_APPS.forEach(({ app, label }, i) => {
+  function homeIcon({ app, label }, i, column, z) {
     const mat = keep(new THREE.MeshStandardMaterial({
       name: `iphone_home_icon_${i + 1}`, color: 0x000000, roughness: 0.35, metalness: 0,
       emissive: 0xffffff, emissiveIntensity: 0.95, transparent: true,
     }));
     iconTexture(app, mat);
-    const x = (i - 1.5) * (ICON + ICON_GAP);
+    const x = (column - 1.5) * (ICON + ICON_GAP);
     const icon = slab(ICON, ICON, 0.0002, 0.0028, mat,
       `iphone-home-icon-${i + 1}`, body);
-    icon.position.set(x, SCREEN_Y + 0.0001, HOME_Z);
-    labelPanel(label, x, HOME_Z - ICON / 2 - 0.0022, `iphone-home-label-${i + 1}`);
-  });
+    icon.position.set(x, SCREEN_Y + 0.0001, z);
+    labelPanel(label, x, z - ICON / 2 - 0.0022, `iphone-home-label-${i + 1}`);
+  }
+  HOME_APPS.forEach((app, i) => homeIcon(app, i, i, HOME_Z));
+  homeIcon({ app: 'MidnightInk', label: 'Music Channel' }, 4, 3, HOME_Z + 0.019);
 
   // ---- the status bar clock ----------------------------------------------
   // Drawn to a canvas and mapped onto a flat panel — the same trick the walnut

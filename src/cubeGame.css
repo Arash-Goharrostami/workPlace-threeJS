@@ -1,0 +1,41 @@
+.cube-game {
+  position: fixed;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 0;
+  right: 0;
+  z-index: 8;
+  pointer-events: none;
+  user-select: none;
+}
+.cube-game:not([hidden]), .cube-info, .cube-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.cube-game { flex-direction: column; }
+.cube-game .cube-info {
+  border-radius: 24px;
+  padding: 9px 18px;
+  gap: 20px;
+  font-size: 14px;
+}
+.cube-info b { margin-left: 4px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.cube-info [role=status] { border-left: 1px solid var(--ink-dim); padding-left: 16px; }
+.cube-actions button { pointer-events: auto; }
+.cube-actions button:disabled { cursor: default; opacity: .7; transform: none; }
+.cube-actions [data-shuffle] { font-weight: 800; }
+@media (max-width: 760px) {
+  body.playing-cube #dock { top: 20px; bottom: auto; }
+  body.playing-cube #menu { top: 84px; bottom: auto; }
+  .cube-game .cube-info { gap: 4px 20px; flex-wrap: wrap; max-width: 94%; }
+  .cube-info [role=status] { width: 100%; text-align: center; padding: 0; border: 0; }
+  .cube-actions { gap: 5px; }
+  .cube-actions .nav-btn { font-size: 14px; padding: 11px clamp(7px, 2.6vw, 16px); }
+}
+@media (max-height: 540px) and (min-width: 520px) {
+  .cube-game:not([hidden]) { flex-direction: row; bottom: 8px; }
+  .cube-game .cube-info { gap: 10px; padding: 8px 12px; }
+  .cube-info [role=status] { display: none; }
+  .cube-actions .nav-btn { font-size: 13px; padding: 10px; }
+}

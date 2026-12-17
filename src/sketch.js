@@ -1,38 +1,19 @@
 import * as THREE from 'three';
-import { materialsOf } from './materials.js';
-import { currentLook } from './look.js';
 import { styleObject } from './style.js';
 import { createParalivesMaterial } from './paralivesMaterial.js';
 import { recipe } from './materialRecipes.js';
 import { BASE } from './palette.js';
 
 /**
- * The sketch theme: the room drawn as an anime still on white paper — flat colour and
- * clean ink outlines — while staying a scene you can orbit.
- *
- * This module does the colour. Each object is painted in one flat tone, lit by nothing
- * in the room, so the colour is exactly the one picked here, whatever the IBL and the
- * tone mapping do to the rest. A shadow tone was tried: cut against a model's faceted
- * normals, the terminator broke a curved part into jagged light and dark shards.
- *
- * The ink is not drawn per object: `sketchOutline.js` draws it from the image, wherever
- * the depth steps or the surface folds. That keeps the lines continuous and their
- * corners round. A sketched mesh is put on `SKETCH_LAYER` so that pass knows which
- * pixels are its own.
- *
- * Material names are carried over, since several modules select parts by them, and the
- * paint is marked `keepColor`, so `darkenScene()` never tints it. The screen is left
- * exactly as it is.
+ * Each object's paint (`STYLE`) and the helpers the room's styling is built on: the
+ * prints (a lattice, a board's squares, drawn from a distance field) and the per-face
+ * and per-texel toning that reads a model's parts off its own map. The look itself is
+ * `styleObject()` in `style.js`, which `sketchObject()` hands every object to. (The name
+ * is the sketch theme's, which this module drew until the Paralives look replaced it.)
  */
-
-/** The camera layer the outline pass reads the sketched objects from. */
-export const SKETCH_LAYER = 5;
 
 /** A transparent material below this opacity is glass, and is not drawn at all. */
 export const GLASS_OPACITY = 0.5;
-
-/** The last part id handed out; `sketchOutline.js` inks a seam where two ids meet. */
-let parts = 0;
 
 /**
  * Each object's paint. An entry's `paralives` is how the Paralives look draws it
@@ -56,8 +37,9 @@ export const STYLE = {
     fills: { White_player_001: 0xefe9dc, Black_Player_001: 0x56585e },
     squares: 0xe4d9c2,
     // In the Paralives look: glazed ceramic in the toned sides' colours; the board's
-    // squares printed in it, lit (`litPrint()` in `chessSet.js`).
-    paralives: { recipe: 'ceramic', tone: true },
+    // squares printed in it, lit (`litPrint()` in `chessSet.js`). The board nearly matte:
+    // the glaze's broad sheen lay across its whole flat top under the desk lamp.
+    paralives: { recipe: 'ceramic', tone: true, parts: { Chess_board: recipe('ceramic', { sheen: 0.12, rim: 0.12 }) } },
   },
   // The 3D printer: one atlas, authored dark and grimy, its tones snapped to flat paint
   // — the light of it white, the darks charcoal, the spools' cardboard tan and their
@@ -214,15 +196,14 @@ export const STYLE = {
       },
     },
   },
-  // The roller blind in the window: slate fabric, its headrail, roller and brackets
-  // charcoal.
-  blind: {
+  // The curtain in the window: slate fabric, its rod, finials and brackets charcoal.
+  curtain: {
     fill: 0x2c2e33,
-    fills: { Tejido: 0x6b717b },
-    // In the Paralives look: butter fabric on cream hardware.
+    fills: { Fabric_Blue: 0x6b717b },
+    // In the Paralives look: butter fabric on a cream rod.
     paralives: {
       recipe: 'paintedTrim',
-      parts: { Tejido: recipe('fabric', { color: BASE.butter }) },
+      parts: { Fabric_Blue: recipe('fabric', { color: BASE.butter }) },
     },
   },
   // The office chair's black, with its gas lift in silver (see `byMap` in
@@ -359,8 +340,28 @@ export const STYLE = {
     fill: 0x5d6168,
     paralives: { recipe: 'plastic', parts: { Material: recipe('plastic', { color: BASE.spaceGrey }) } },
   },
-  // The books' paper edges, cream; their covers are drawn (`bookCovers.js`).
-  books: { fill: 0xefe8d8, paralives: { recipe: 'paper', tone: true } },
+  // The bench instruments (`instruments.js`) that came without maps, one material each:
+  // the multimeter and the Icom receiver in charcoal plastic.
+  multimeter: { fill: 0x3a3d42, paralives: { recipe: recipe('plastic', { color: 0x3a3d42 }) } },
+  radioReceiver: { fill: 0x2a2b30, paralives: { recipe: recipe('plastic', { color: 0x2a2b30 }) } },
+  // The Luxo architect's lamp (`instruments.js`): one atlas, read by colour into its
+  // enamel, painted deep grey rather than its orange (lit and shaded), and its steel arms,
+  // springs and clamp.
+  deskLamp: {
+    fill: 0x3a3d42,
+    palette: [
+      [0xf06010, 0x3a3d42],
+      [0xd05020, 0x33363b],
+      [0xb05020, 0x2c2f33],
+      [0xf0f0f0, 0xdfe2e5],
+      [0xc0c0c0, 0xb4b8bd],
+      [0xa0a0a0, 0x9a9ea4],
+      [0x707070, 0x6e7278],
+    ],
+    paralives: { recipe: 'metal', tone: true },
+  },
+  // The screwdriver set's case (`screwdrivers.js`); in the Paralives look painted per piece.
+  screwdrivers: { fill: 0x3b4250, paralives: { recipe: recipe('plastic', { color: 0x3b4250 }) } },
   // The second pile of books, one atlas of real covers: each flat face painted the tone
   // its patch is nearest to on average (`facets`), so a cover is one colour. Pairs of
   // [what the atlas shows, the paint].
@@ -504,18 +505,6 @@ export const STYLE = {
     paralives: {
       recipe: recipe('darkMetal', { color: 0x1e1f22, sheen: 0.6, sheenWidth: 0.4, rim: 0.5 }),
       parts: { Window_handle: recipe('metal') },
-    },
-  },
-  // The candle beside the chess board: an old brass chamberstick and an ivory candle.
-  // `candle.js` names the two parts, which share one material in the model.
-  candle: {
-    fill: 0x6e5c4a,
-    fills: { Wax: 0xe9e4d6 },
-    paralives: {
-      parts: {
-        Holder: recipe('darkMetal', { color: 0x6e5c4a }),
-        Wax: recipe('paper', { color: 0xe9e4d6, sheen: 0.15, sheenWidth: 0.8 }),
-      },
     },
   },
   // The soldering kit (`solderingKit.js` names its parts), in the source's own colours,
@@ -750,12 +739,9 @@ export function onQuad(geometry, point) {
 }
 
 /**
- * The ink every line in the drawing is made with, outlines and prints alike, so the two
- * cannot drift apart. `halfWidth` is half a line's width in drawing-buffer pixels; the
- * outline pass (`sketchOutline.js`) sets it each frame from its own. `depth` is how a
- * line's weight follows its distance: full at `near` (cm), and between `min` and `max`
- * times that elsewhere. The outline is also drawn finer on an object small on screen
- * (see `sketchOutline.js`).
+ * The ink a print's lines are drawn with. `halfWidth` is half a line's width in
+ * drawing-buffer pixels. `depth` is how a line's weight follows its distance: full at
+ * `near` (cm), and between `min` and `max` times that elsewhere.
  */
 export const INK = {
   color: new THREE.Color(0x000000),
@@ -1324,132 +1310,7 @@ export function sketchColour(source, { fill, fills, byColour: pairs, own }) {
   return fills?.[source?.name] ?? byColour(pairs, source) ?? (own ? ownColour(source) : fill);
 }
 
-function paint(source, style) {
-  const mat = new THREE.MeshBasicMaterial({
-    color: sketchColour(source, style),
-    toneMapped: false,
-    side: source?.side ?? THREE.FrontSide,
-  });
-  mat.name = source?.name ?? '';
-  mat.userData.keepColor = true;
-  mat.userData.sketch = true;
-  return mat;
-}
-
-/**
- * Paints everything under `root` in `style` (an entry of `STYLE`). Safe to run twice: a
- * mesh it has done is marked and skipped.
- *
- * `hide` lists material names whose meshes are left out of the drawing altogether.
- * `minSize`, in the model's own units, drops the pieces of a mesh smaller than that.
- * `together` lists groups of material names that are inked as one part where they sit
- * side by side under one node — no seam between them. For a join that is not a real
- * gap: the display's back plate meets its shell along an edge cut ragged around holes
- * that are no longer drawn, and a seam there traced every notch.
- * `flatten` lists material names whose meshes become one flat quad (`flattenToQuad()`).
- * `byMap` paints the named materials in tones read off their own colour map, for a
- * model whose parts share one material and are told apart only by its map: the office
- * chair's frame is black throughout but for a silver gas lift, the printer one atlas.
- * `{ name: { threshold, light } }` gives `light` where the map is brighter than
- * `threshold` (0–1) and the usual fill elsewhere; `{ name: { palette } }` snaps to the
- * nearest of several (see `toneByMap()`), and `perVertex` keeps the mesh indexed.
- * `{ name: { ..., texel: true } }` snaps the map itself instead, pixel by pixel, and
- * paints with it: for detail smaller than a triangle — Hornet's eyes on her mask, the
- * logo on the Blender mug — which a read per face would lose (`texelMap()`).
- * `keepScreen: false` paints a glowing mesh too, for a model whose glow is a small part
- * of one shared material rather than a display: the printer's touch screen.
- * `creasesOnly` inks a fold only where the surface turns abruptly, not where it curves:
- * for small turned shapes (chess pieces), whose curve near the rim turns as fast on
- * screen as a crease and would be traced with a second outline inside the first.
- * `sizeEach` measures each mesh on its own for the pen's weight (see `sketchOutline.js`)
- * rather than the whole of `root`: for a set of separate small things on something
- * large, such as the chess pieces on their board.
- * `inkFull` is the on-screen radius (CSS pixels) at which the object gets the full line,
- * in place of `FULL_INK_PX`: for a figure with much more detail than a simple prop
- * (Hornet), which should fall back to a finer pen and its outline alone sooner.
- * `keepMaps` lists material names drawn with their own colour map, flat and unlit, for a
- * surface whose picture is what it is and would be lost snapped to a few tones: the
- * certificates on the wall, the keycaps' legends, the remote's markings, the sticky
- * notes' handwriting.
- */
+/** Styles everything under `root` in `style` (an entry of `STYLE`): see `styleObject()`. */
 export function sketchObject(root, style, options = {}) {
-  // Outside the sketch look (`look.js`) the same call draws the Paralives look instead.
-  if (currentLook() !== 'sketch') return styleObject(root, style, options);
-  const { hide = [], minSize = 0, together = [], flatten = [], creasesOnly = false, byMap = {}, keepScreen = true, sizeEach = false, inkFull, keepMaps = [] } = options;
-  root.updateMatrixWorld(true);
-  const shared = new Map();
-  const partOf = (mesh) => {
-    const group = together.findIndex((names) => names.includes(mesh.material?.name));
-    if (group < 0) return ++parts;
-    const key = `${mesh.parent?.uuid}:${group}`;
-    if (!shared.has(key)) shared.set(key, ++parts);
-    return shared.get(key);
-  };
-
-  // The object the ink's weight is measured by (see `sketchOutline.js`).
-  root.userData.inkRoot = true;
-  const screen = keepScreen ? screenOf(root) : null;
-  const meshes = [];
-  root.traverse((node) => {
-    if (!node.isMesh || node.userData.sketch || node.userData.overlay || node === screen) return;
-    meshes.push(node);
-  });
-
-  const paints = new Map();
-  const trimmed = new WeakSet();
-  for (const mesh of meshes) {
-    mesh.userData.sketch = true;
-    const sources = materialsOf(mesh);
-    // Glass all but invisible (the display's cover glass is 3% opaque) would be painted
-    // as a solid sheet over what it covers, so it is left out rather than painted.
-    const glass = sources.every((source) => source?.transparent && source.opacity < GLASS_OPACITY);
-    if (glass || sources.some((source) => hide.includes(source?.name))) {
-      mesh.visible = false;
-      continue;
-    }
-    if (sources.some((source) => flatten.includes(source?.name))) flattenToQuad(mesh);
-    else if (minSize > 0 && !trimmed.has(mesh.geometry)) {
-      trimmed.add(mesh.geometry);
-      dropSmallParts(mesh.geometry, minSize);
-    }
-    const toned = !Array.isArray(mesh.material) && byMap[sources[0]?.name] && (sources[0].map ?? sources[0].emissiveMap)?.image;
-    const texel = toned && byMap[sources[0].name].texel;
-    if (toned && !texel) toneByMap(mesh, sources[0], byMap[sources[0].name], style);
-    const paintsOf = sources.map((source) => {
-      if (!paints.has(source)) {
-        const mat = paint(source, style);
-        if (keepMaps.includes(source?.name) && source.map) {
-          // The picture times the material's own colour, as it was drawn before: white
-          // for a print, the note's yellow under its handwriting.
-          mat.color.copy(source.color ?? new THREE.Color(0xffffff));
-          mat.map = source.map;
-          mat.transparent = source.transparent;
-          mat.alphaTest = source.alphaTest;
-        } else if (texel) {
-          mat.color.set(0xffffff);
-          mat.map = texelMap(source, byMap[source.name], style);
-        } else if (toned) {
-          mat.color.set(0xffffff);
-          mat.vertexColors = true;
-        }
-        paints.set(source, mat);
-      }
-      return paints.get(source);
-    });
-    mesh.material = Array.isArray(mesh.material) ? paintsOf : paintsOf[0];
-    // Kept on layer 0 too, so raycasts (clicks, the résumé's picking) still find it.
-    mesh.layers.enable(SKETCH_LAYER);
-    mesh.userData.sketchPart = partOf(mesh);
-    // A geometry made of several runs (`chess/simplify.js`) inks each as a part of its
-    // own, numbered on from this one: the ids after it are kept back for them.
-    if (mesh.geometry.userData.runs > 1) parts += mesh.geometry.userData.runs - 1;
-    mesh.userData.sketchCreases = creasesOnly;
-    // What the pen's weight is measured by: one object, one weight (the nearest root
-    // marked below), unless asked otherwise. Flags only — a clone copies userData as
-    // JSON, and a reference back up the tree would never finish serialising.
-    if (sizeEach) mesh.userData.inkEach = true;
-    if (inkFull) mesh.userData.inkFull = inkFull;
-    // Flat paint takes no shadow: one would only print the model's facets on it.
-    mesh.receiveShadow = false;
-  }
+  return styleObject(root, style, options);
 }

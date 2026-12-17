@@ -31,8 +31,8 @@ import { currentTheme, onThemeChange } from './theme.js';
 
 /**
  * The tints every material shares, kept on the theme in force. `uThemeTint` multiplies
- * every surface's colour (`THEME_TINT` in `palette.js`): a touch warm by day, darker and
- * bluer at night, faded with the theme (`fade.js`). A uniform, so the switch rebuilds
+ * every surface's colour (`THEME_TINT` in `palette.js`): neutral by day, darker and
+ * toward cyan at night, faded with the theme (`fade.js`). A uniform, so the switch rebuilds
  * no shader.
  */
 const shared = {
@@ -211,6 +211,12 @@ float pvRim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 3.0
 reflectedLight.indirectDiffuse += uRimTint * pvRim * uRim * 0.5;
 `;
 
+// Three's light loop with its spot block skipped under `PV_NO_SPOTS` (`roomLamps: false`).
+const SPOT_GUARD = '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )';
+const fragmentLightsBegin = THREE.ShaderChunk.lights_fragment_begin
+  .replace(SPOT_GUARD, `${SPOT_GUARD} && !defined( PV_NO_SPOTS )`);
+if (!fragmentLightsBegin.includes('PV_NO_SPOTS')) console.warn('paralivesMaterial: three\'s spot-light guard changed; roomLamps: false has no effect');
+
 function patch(shader, uniforms) {
   Object.assign(shader.uniforms, uniforms, shared);
   shader.vertexShader = shader.vertexShader
@@ -218,6 +224,7 @@ function patch(shader, uniforms) {
     .replace('#include <project_vertex>', vertexWorld);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <lights_lambert_pars_fragment>', fragmentLights)
+    .replace('#include <lights_fragment_begin>', fragmentLightsBegin)
     .replace('#include <color_fragment>', fragmentGrain)
     .replace('#include <lights_fragment_end>', fragmentRim);
 }
@@ -234,8 +241,12 @@ function patch(shader, uniforms) {
  * them, the fill and line colours, and the sketch print's constants (`FIELD_REACH`,
  * `INK.depth`, `INK.halfWidth`), handed in rather than imported from `sketch.js`, which
  * imports this module.
+ *
+ * `roomLamps: false` keeps every spot light off it. All of them are the room's lamps, and
+ * none has a shadow that stops at a wall, so a surface outside the room (the film set)
+ * would otherwise be lit through it.
  */
-export function createParalivesMaterial(params, { color, map = null, vertexColors = false, side = THREE.FrontSide, name = '', print = null } = {}) {
+export function createParalivesMaterial(params, { color, map = null, vertexColors = false, side = THREE.FrontSide, name = '', print = null, roomLamps = true } = {}) {
   const recipe = typeof params === 'string' ? RECIPES[params] : params;
   if (!recipe) throw new Error(`No material recipe "${params}"`);
   const base = new THREE.Color(color ?? recipe.color ?? 0xffffff);
@@ -263,6 +274,7 @@ export function createParalivesMaterial(params, { color, map = null, vertexColor
   const defines = {};
   const grain = recipe.grain && GRAIN[recipe.grain.kind];
   if (grain) defines[grain] = '';
+  if (!roomLamps) defines.PV_NO_SPOTS = '';
   if (print) {
     defines.PV_PRINT = '';
     defines.PV_PRINT_REACH = print.reach.toFixed(3);
@@ -292,5 +304,5 @@ export function createParalivesMaterial(params, { color, map = null, vertexColor
 /** The text replaced in three's Lambert shader, for a check that each is still there. */
 export const PATCHED = {
   vertex: ['#include <common>', '#include <project_vertex>'],
-  fragment: ['#include <lights_lambert_pars_fragment>', '#include <color_fragment>', '#include <lights_fragment_end>'],
+  fragment: ['#include <lights_lambert_pars_fragment>', '#include <color_fragment>', '#include <lights_fragment_begin>', '#include <lights_fragment_end>'],
 };

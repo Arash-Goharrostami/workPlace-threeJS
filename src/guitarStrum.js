@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { onObjectClick } from './canvasClick.js';
 
 /**
  * Click the guitar and it strums a chord — and, outside `?debug`, the camera flies in
@@ -19,9 +19,6 @@ import * as THREE from 'three';
  * faded, mono at 64 kbps — 20 KB a string. The full-length files are in
  * `tmp/originals/guitar/`.
  */
-
-/** Same as `picking.js`: a press and release further apart than this is an orbit drag. */
-const CLICK_SLOP = 4;
 
 /** Seconds between one string and the next in a strum. */
 const STRUM_GAP = 0.03;
@@ -154,31 +151,8 @@ export function createGuitarSound() {
 export function setupGuitarStrum({ camera, canvas, guitar, sound, enabled = () => true }) {
   if (!guitar) return null;
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
   const strum = () => sound.strum();
-
-  const hits = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObject(guitar, true).length > 0;
-  };
-
-  let pressed = null;
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from || !enabled()) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-    if (hits(event)) strum();
-  });
+  onObjectClick(canvas, camera, [guitar], strum, enabled);
 
   return strum;
 }

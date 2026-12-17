@@ -385,8 +385,9 @@ function battlements(outer, y, depth, centre) {
     // Extruded along z; stood up so it rises along y.
     block.rotateX(-Math.PI / 2);
     block.translate(centre.x, y, centre.y);
-    blocks.push(block.toNonIndexed());
-    block.dispose();
+    // Already non-indexed, as an extrusion always is; the floor below is indexed and
+    // flattened to match, since `mergeGeometries` wants all or none.
+    blocks.push(block);
   }
   // The floor inside the ring, so the crown is not open from above.
   const floor = new THREE.CircleGeometry(inner, SEGMENTS);

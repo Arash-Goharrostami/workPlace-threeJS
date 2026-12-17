@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onObjectClick } from './canvasClick.js';
 
 /**
  * Click the Magic Mouse and it clicks — and shifts a little on its pad, turned a touch,
@@ -16,9 +17,6 @@ import * as THREE from 'three';
 
 const CLICK_SOUND = 'audio/mouseClick.mp3';
 const VOLUME = 0.3;
-
-/** Same as `picking.js`: a press and release further apart than this is an orbit drag. */
-const CLICK_SLOP = 4;
 
 /** How far from home a nudge may put it, in world centimetres, either way on each axis. */
 const REACH = 1.5;
@@ -82,28 +80,7 @@ export function setupMouseClick({ camera, canvas, mouse, onMoved }) {
     requestAnimationFrame(frame);
   };
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  const hits = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObject(mouse, true).length > 0;
-  };
-
-  let pressed = null;
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-    if (!hits(event)) return;
+  onObjectClick(canvas, camera, [mouse], () => {
     click().catch((error) => console.warn('[mouse] click sound failed', error));
     nudge();
   });

@@ -35,7 +35,7 @@ const BOARD_SIZE = 31.7;
  * is, and re-dressing it in edit mode is how it follows.
  */
 const TRANSFORM = {
-  position: [98.5, 85.4, 28.4],
+  position: [98.5, 85.4, 32.2],
   rotation: [0, 85.7, 0],
 };
 
@@ -61,7 +61,7 @@ export async function loadChessSet(parent) {
   // The source's fine rings and carving, traced in ink, read as scribble: the pieces are
   // simplified to their plain shapes first (see `chess/simplify.js`).
   simplifyPieces(set);
-  sketchObject(set, STYLE.chess, { creasesOnly: true, sizeEach: true });
+  sketchObject(set, STYLE.chess);
   set.traverse((node) => {
     if (node.isMesh) node.castShadow = true;
   });

@@ -6,7 +6,7 @@
  *                                   [--only node,node] [--drop-nodes node,node]
  *                                   [--ratio r] [maxTextureSize] [quality] [--coarse]
  *                                   [--out name] [--no-textures [--keep-textures mat,mat]]
- *                                   [--prune-attributes] [--positions-only]
+ *                                   [--prune-attributes] [--positions-only] [--lock-border]
  *
  * A model's parts are told apart by material name, which is the one handle a Sketchfab
  * export reliably has. Each primitive is then one of three things:
@@ -30,6 +30,10 @@
  * keeps the display, drops the holder inside it, and `pen_11` inside *that* is kept by
  * naming it in `--only` too. With `--only` given, a mesh under no listed node is
  * dropped. Both run before the material lists.
+ *
+ * `--lock-border` holds every open edge in place while simplifying, for fabric built
+ * from separate strips that only touch: simplified freely, each strip's edges pull in
+ * and the gaps read as tears. `curtain.glb` is the case (26k triangles torn, 117k whole).
  *
  * `--out` writes the result as `public/models/<name>.glb` instead of over the model
  * itself, for a second cut of the same import — a coarse placeholder, say, shown while
@@ -59,13 +63,14 @@ const dropNodes = new Set(list('--drop-nodes'));
 const ratio = Number(list('--ratio')[0] ?? 0.5);
 const out = list('--out')[0];
 const coarse = args.includes('--coarse');
+const lockBorder = args.includes('--lock-border');
 // Handed on to `shrink-glb.mjs`, which does the textures.
 const noTextures = args.includes('--no-textures');
 const keepTextures = list('--keep-textures');
 const [target, sizeArg = '1024', qualityArg = '85'] = args.filter((a) => !a.startsWith('--'));
 
 if (!target) {
-  console.error('Usage: shrink-parts.mjs <model> [--drop mat,mat] [--keep mat,mat] [--only node,node] [--drop-nodes node,node] [--ratio r] [maxTextureSize] [quality] [--coarse] [--out name]');
+  console.error('Usage: shrink-parts.mjs <model> [--drop mat,mat] [--keep mat,mat] [--only node,node] [--drop-nodes node,node] [--ratio r] [maxTextureSize] [quality] [--coarse] [--lock-border] [--out name]');
   process.exit(1);
 }
 
@@ -135,7 +140,7 @@ for (const mesh of doc.getRoot().listMeshes()) {
   for (const prim of mesh.listPrimitives()) {
     if (keep.has(prim.getMaterial()?.getName() ?? '')) continue;
     for (let pass = 0; pass < 2; pass += 1) {
-      simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error: 0.005 });
+      simplifyPrimitive(prim, { simplifier: MeshoptSimplifier, ratio, error: 0.005, lockBorder });
     }
   }
 }

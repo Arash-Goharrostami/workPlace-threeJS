@@ -74,6 +74,11 @@ and keeping the soundboard whole gave 390 KB against 549 KB, with the front unto
 It always starts from `tmp/originals/<model>.orig.glb`, so re-running with different
 lists does not compound.
 
+`--lock-border` holds every open edge in place while simplifying. Cloth is often built
+from separate strips that only touch, and a free simplify pulls each strip's edges in, so
+the gaps read as tears. `curtain.glb` is the case: torn at 26k fabric triangles, whole at
+117k (705 KB) with the flag, its open-edge count unchanged from the source's.
+
 `--size prefix=px,prefix=px` gives the images whose name starts with a prefix their own
 size limit, for the one surface seen far closer than the rest: `chessSet.glb` keeps
 `Chess_board_baseColor` at 2048 because the board is played on up close, while the

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { BASE } from './palette.js';
+import { LIGHT } from './palette.js';
 import { fade } from './fade.js';
 
 /**
  * The hover highlight of the Paralives look (`docs/paralivesStyle.md`): the readable prop
- * under the pointer glows softly warm rather than being outlined. It is what the résumé's
+ * under the pointer glows softly cyan, the brand accent, rather than being outlined. It is what the résumé's
  * `outlines` hook drives in this look (`resume/index.js`) — `picking.js` and
  * `wallFrameFocus.js` already call its `hover()` with the prop or print under the pointer,
  * or null.
@@ -17,7 +17,8 @@ import { fade } from './fade.js';
  */
 
 /** The glow's colour, its strength at full, and how long it takes to come and go (ms). */
-const GLOW = { color: new THREE.Color(BASE.butter), strength: 0.14, ms: 180 };
+// Cyan is far more saturated than the butter it replaced, so it glows at less strength.
+export const GLOW = { color: new THREE.Color(LIGHT.accent), strength: 0.1, ms: 180 };
 
 /** The Paralives materials under `object`, each once. */
 function materialsUnder(object) {
@@ -45,7 +46,8 @@ export function createHoverGlow() {
     let entry = lit.get(material);
     if (!entry) {
       if (target === 0) return;
-      entry = { own: material.emissive.clone(), amount: 0, stop: null };
+      // Not a click's pulse (`propClick.js`) caught mid-flare: that is not its own.
+      entry = { own: (material.userData.glowBase ?? material.emissive).clone(), amount: 0, stop: null };
       lit.set(material, entry);
     }
     entry.stop?.();

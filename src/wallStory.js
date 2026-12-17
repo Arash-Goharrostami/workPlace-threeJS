@@ -2,17 +2,21 @@ import * as THREE from 'three';
 import { loadFace } from './fonts.js';
 import { TIER } from './quality.js';
 import { maxAnisotropy } from './textures.js';
+import { currentTheme, onThemeChange } from './theme.js';
+import { fade, FADE_MS } from './fade.js';
 
 /**
  * The story of the site, written on the *outer* face of the back wall — the side the
- * camera sees when it swings round behind the room. That face points away from the
- * key light and is close to black, so the text is not painted into the concrete but
- * hung on it as a mural: a canvas-drawn plane with an unlit material, so it reads at
- * any light level and from any angle the wall does.
+ * camera sees when it swings round behind the room. The room is a set (`filmSet.js`),
+ * so that face is the flat's bare plywood, and the text is written on it the way a crew
+ * writes on the back of a flat: a canvas-drawn plane with an unlit material, so it
+ * reads at any light the day gives it and from any angle the wall does. The framing is
+ * cut round it, so no stud crosses the words. In dark mode it is not there: it fades out
+ * with the theme and is hidden, so it can't be picked either.
  *
- * It is written in chalk: Caveat, the handwriting face the notes pad already ships,
- * laid down in several faintly offset passes so the pressure varies, then speckled
- * with holes so the strokes skip the way chalk does on rough concrete.
+ * It is written in marker: Caveat, the handwriting face the notes pad already ships,
+ * in one firm pass of white paint marker, nudged a hair so the strokes are not
+ * machine-even.
  *
  * The words are the constants below; the layout wraps them to the plane on its own.
  */
@@ -46,7 +50,7 @@ const WALL = 'wall1';
 /**
  * How wide the mural is, in this scene's centimetres, and where its top sits. On a
  * phone it is written narrower — the same words in a taller column — so that when the
- * camera fits it to a portrait viewport by width the chalk is still large enough to
+ * camera fits it to a portrait viewport by width the writing is still large enough to
  * read; the type is set larger there too (see `drawStory`), so the column runs on down
  * the wall's face. Decided at load, like the room's other narrow layouts; a phone is
  * not resized.
@@ -55,28 +59,32 @@ const NARROW = window.matchMedia('(max-width: 760px)');
 const WIDTH = NARROW.matches ? 135 : 230;
 const TOP_HEIGHT = 235;
 
-/** How far off the concrete the plane floats, so it never z-fights the wall. */
+/** How far off the plywood the plane floats, so it never z-fights the wall. */
 const STANDOFF = 0.3;
 
-/** Chalk: an off-white for the words, a dustier one for the date and the rule. */
-const INK = '#b9b4a9';
-const INK_SOFT = '#948f85';
+/**
+ * Paint marker: the room's `cream` for every stroke, edged with a soft `cocoa` halo. The
+ * plywood's outer face is in shade, dark by day and darker at night, so a dark ink sank
+ * into it; the halo keeps the cream readable if the face is ever lit pale.
+ */
+const INK = '#e8ebef';
+const HALO = 'rgba(50, 56, 72, 0.6)';
 
 /** The handwriting, with the system stack behind it in case the file never arrives. */
 const FACE = 'Caveat';
 const FONT = `"${FACE}", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif`;
 
 /**
- * The chalk itself. `PASSES` strokes per glyph, each nudged up to `JITTER` canvas
- * pixels and at `PRESSURE` alpha, build up an uneven body; `SPECKLE` is the share of
- * the canvas covered by the holes punched out afterwards, in dots of up to
- * `SPECKLE_SIZE` pixels. `WOBBLE` tilts each line by up to that many degrees and lets
- * its baseline drift, so nothing sits ruler-straight.
+ * The pen. `PASSES` strokes per glyph, each nudged up to `JITTER` canvas pixels and at
+ * `PRESSURE` alpha: two near-opaque passes a hair apart, a marker's slightly uneven
+ * body. `SPECKLE` (the holes chalk skips on, the share of the canvas in dots of up to
+ * `SPECKLE_SIZE` pixels) is off: marker doesn't skip. `WOBBLE` tilts each line by up
+ * to that many degrees and lets its baseline drift, so nothing sits ruler-straight.
  */
-const PASSES = 4;
-const JITTER = 1.6;
-const PRESSURE = 0.45;
-const SPECKLE = 0.0012;
+const PASSES = 2;
+const JITTER = 0.5;
+const PRESSURE = 0.85;
+const SPECKLE = 0;
 const SPECKLE_SIZE = 3.2;
 const WOBBLE = 0.6;
 
@@ -124,6 +132,22 @@ export async function addWallStory(model) {
   mural.quaternion.premultiply(model.getWorldQuaternion(new THREE.Quaternion()).invert());
   mural.updateMatrixWorld(true);
 
+  // Unlit, it would glow full-bright on the night set; hidden too, so picking skips it.
+  const shown = (theme) => (theme === 'dark' ? 0 : 1);
+  material.opacity = shown(currentTheme());
+  mural.visible = material.opacity > 0;
+  let stop = null;
+  onThemeChange((theme) => {
+    stop?.();
+    const from = material.opacity;
+    const to = shown(theme);
+    mural.visible = true;
+    stop = fade(FADE_MS, (t) => {
+      material.opacity = from + (to - from) * t;
+      if (t === 1) mural.visible = to > 0;
+    });
+  });
+
   return mural;
 }
 
@@ -168,6 +192,8 @@ function drawStory() {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, width, height);
   ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = HALO;
+  ctx.shadowBlur = width * 0.003;
 
   let y = margin + titleSize;
   ctx.font = `700 ${titleSize}px ${FONT}`;
@@ -184,7 +210,7 @@ function drawStory() {
   }
 
   y += smallSize * 0.4;
-  chalkRule(ctx, margin, y, column * 0.18, Math.max(2, width * 0.002), INK_SOFT, random);
+  chalkRule(ctx, margin, y, column * 0.18, Math.max(2, width * 0.002), INK, random);
   y += smallSize * 0.8;
 
   ctx.font = `600 ${smallSize}px ${FONT}`;
@@ -192,7 +218,7 @@ function drawStory() {
   chalkText(ctx, SIGNATURE, margin, y, INK, random);
   ctx.font = `400 ${smallSize}px ${FONT}`;
   y += smallSize * 1.5;
-  chalkText(ctx, DATE, margin, y, INK_SOFT, random);
+  chalkText(ctx, DATE, margin, y, INK, random);
 
   speckle(ctx, width, height, random);
 

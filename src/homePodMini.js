@@ -170,7 +170,7 @@ export function buildHomePodMini() {
   // Drawn in the sketch theme: the mesh flat with its weave (`keepMaps`), the foot and
   // the touch glass flat in their own greys, inked only at their creases — the body is
   // one smooth sphere. The lit touch panel is the glowing part, and keeps its glow.
-  sketchObject(root, STYLE.own, { keepMaps: ['homepod_mesh'], creasesOnly: true });
+  sketchObject(root, STYLE.own, { keepMaps: ['homepod_mesh'] });
 
   return root;
 }

@@ -46,7 +46,7 @@ import { sketchObject, print, printMaterial, litPrint, onQuad, STYLE } from './s
 export const MODEL_URL = 'models/proDisplayXdr.glb';
 
 /**
- * How the sketch theme (`sketch.js`) draws the display. Sizes are in the geometry's own
+ * How the display is styled (`sketchObject()`). Sizes are in the geometry's own
  * units, which are centimetres here: the GLB's root node carries the 0.01 that `SCALE`
  * undoes.
  *
@@ -55,12 +55,10 @@ export const MODEL_URL = 'models/proDisplayXdr.glb';
  * - The back plate (`WMVfKEaOnnOqrKt`) becomes one flat quad over the whole back. It was
  *   a plate cut full of holes, every rim of which inked as a dot, on a surface that is
  *   flat; the quad also covers the band of shell between its two strips.
- * - The plate and the shell round it are one part, so their join draws no seam.
  */
 const SKETCH_OPTIONS = {
   minSize: 2.5,
   flatten: ['WMVfKEaOnnOqrKt'],
-  together: [['WMVfKEaOnnOqrKt', 'MSkMQXmvZdOsszM']],
 };
 
 /** The back plate, which `printBack()` prints on. */

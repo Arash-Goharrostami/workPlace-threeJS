@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { NIGHT } from './sketchOutline.js';
 import { currentTheme, onThemeChange } from './theme.js';
-import { currentLook } from './look.js';
 import { DARK } from './palette.js';
 import { fade, FADE_MS } from './fade.js';
 
@@ -40,22 +38,8 @@ const CEILING_GAP = 4;
 const STRIP = 'Emissive';
 const WARM = 0xfff1dc;
 
-/** The strip's paint at night, a step brighter, as the ScreenBar's reflector is. */
-const LIT_STRIP = 0xfffaf0;
-
 /**
- * The night light's shape on the wall (`NIGHT.picture`): it starts `DROP` cm under the
- * strip — any higher and its brightest part lit the bare wall over the frames rather
- * than the top row — and there it is `TOP` of the strip's length across. It widens by `SPREAD` cm for every cm it falls, and it fades
- * out `BELOW` cm under the frames' bottom edge. `WALL` and `FRONT` are how far behind
- * and in front of the frames' faces it reaches — the wall behind them takes it, the
- * lamp's body, which stands well off the wall, does not.
- */
-const PICTURE = { drop: 12, top: 0.95, spread: 0.4, below: 10, wall: 3, front: 2 };
-
-/**
- * The Paralives look's picture light, a real one where the sketch's is drawn by the night
- * pass: a wide, soft spot from the strip down over the frames, in the lamp colour,
+ * The picture light: a wide, soft spot from the strip down over the frames, in the lamp colour,
  * casting no shadow (no shadow map to pay for). `out` is how far in front of the strip it
  * sits, so the bar does not hide it, and `aimBelow` how far under the frames' middle it
  * points, in cm. `reach` is how far it goes, against its distance to the frames' bottom
@@ -93,8 +77,7 @@ export async function addWallLamp(parent, wall, frames) {
       node.material.emissive?.set(0x000000);
     }
   });
-  // Drawn in the sketch theme: the metal bar and arm in their own grey, the switch
-  // near-black, the strip a warm white — flat and inked.
+  // The metal bar and arm in their own grey, the switch near-black, the strip a warm white.
   sketchObject(lamp, STYLE.wallLamp);
 
   // Parented before measuring: the model root carries an offset of its own, so a box
@@ -114,56 +97,26 @@ export async function addWallLamp(parent, wall, frames) {
     mountOnWall(lamp, wall, frames);
   }
 
-  if (frames && strips.length) lightFrames(strips, frames);
+  // Its own click turns it on and off (`main.js`).
+  if (frames && strips.length) lamp.userData.toggleLight = lightFrames(strips, frames);
 
   return lamp;
 }
 
 /**
- * Makes the lamp the frames' light at night: a wash down the wall from the strip,
- * widening as it falls and soft at its edges, handed to the night pass
- * (`NIGHT.picture` in `sketchOutline.js`) — so it lights the certificates and the wall
- * behind them, and the room stays dark. Of the lamp itself only the strip, where the
- * light comes out, stays lit: it keeps its own light at night as a screen does
- * (`hidesInk`), and the bar and its arm darken with the room. By day the night pass is
- * off, and the light with it.
+ * Makes the lamp the frames' light at night (`PICTURE_LIGHT`), hung in the frames'
+ * parent from the strip down over the frames, and the strip itself glowing only while
+ * it is on — both faded in and out with the theme (`fade.js`), the first time snapped.
+ * Returns the toggle that turns it on or off on its own.
  */
 function lightFrames(strips, frames) {
   const strip = new THREE.Box3();
   for (const mesh of strips) strip.union(new THREE.Box3().setFromObject(mesh));
   const box = new THREE.Box3().setFromObject(frames);
-
-  const picture = NIGHT.picture;
-  picture.centre.set((strip.min.x + strip.max.x) / 2, strip.min.y, (strip.min.z + strip.max.z) / 2);
-  picture.halfTop = (strip.max.x - strip.min.x) / 2 * PICTURE.top;
-  picture.spread = PICTURE.spread;
-  picture.drop = PICTURE.drop;
-  picture.bottom = box.min.y - PICTURE.below;
-  picture.zMin = box.min.z - PICTURE.wall;
-  picture.zMax = box.max.z + PICTURE.front;
-  picture.on = true;
-
-  // The paint `sketchObject()` gave the strip, brightened and kept lit at night.
+  const parent = frames.parent;
+  // The paint `sketchObject()` gave the strip.
   const paints = [...new Set(strips.map((mesh) => mesh.material))];
-  if (currentLook() !== 'sketch') {
-    lightFramesParalives(strip, box, frames.parent, paints);
-    return;
-  }
-  const useTheme = (theme) => {
-    const night = theme === 'dark';
-    for (const paint of paints) paint.color.set(night ? LIT_STRIP : WARM);
-    for (const mesh of strips) mesh.userData.hidesInk = night;
-  };
-  useTheme(currentTheme());
-  onThemeChange(useTheme);
-}
 
-/**
- * The Paralives look's picture light (`PICTURE_LIGHT`), hung in `parent` from the strip's
- * world box down over the frames' (`box`), and the strip itself glowing only while it is
- * on — both faded in and out with the theme (`fade.js`), the first time snapped.
- */
-function lightFramesParalives(strip, box, parent, paints) {
   const light = new THREE.SpotLight(PICTURE_LIGHT.color, 0, 0, PICTURE_LIGHT.cone, PICTURE_LIGHT.penumbra, 0);
   light.name = 'Wall_lamp_light';
   light.castShadow = false;
@@ -185,21 +138,24 @@ function lightFramesParalives(strip, box, parent, paints) {
     light.intensity = PICTURE_LIGHT.intensity * amount;
     for (const { paint, glow } of glows) paint.emissive?.copy(glow).multiplyScalar(amount);
   };
-  const useTheme = (theme) => {
-    const night = theme === 'dark';
+  let on = 0;
+  const go = (target) => {
+    on = target;
     stopFade?.();
     // Never hidden, only dimmed to 0: a change in the count of lights recompiles every
     // material's shader (see `fadeTheme()` in `lampLight.js`).
     if (first) {
       first = false;
-      set(night ? 1 : 0);
+      set(on);
       return;
     }
     const start = lit;
-    stopFade = fade(FADE_MS, (t) => set(start + ((night ? 1 : 0) - start) * t));
+    stopFade = fade(FADE_MS, (t) => set(start + (on - start) * t));
   };
+  const useTheme = (theme) => go(theme === 'dark' ? 1 : 0);
   useTheme(currentTheme());
   onThemeChange(useTheme);
+  return () => go(1 - on);
 }
 
 /** Scales the lamp until the bar spans `TARGET_WIDTH`, keeping its proportions. */

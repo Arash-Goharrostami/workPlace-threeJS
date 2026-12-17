@@ -52,12 +52,27 @@ export const INTRO_VIEW_NARROW = {
   height: 0.5,
 };
 
+/**
+ * The same shot for a tablet held upright: pulled back until both displays fit the
+ * width, and aimed higher so the wall prints drop below the name and the dock, which
+ * would otherwise sit on top of them.
+ */
+export const INTRO_VIEW_TABLET = {
+  azimuth: -6,
+  polar: 80,
+  zoom: 0.31,
+  height: 0.61,
+};
+
 /** The breakpoint the resume's own layout turns on (its sidebar becomes a sheet). */
 export const NARROW = window.matchMedia('(max-width: 760px)');
+/** An upright tablet — the same query `index.html` moves the intro blurb down on. */
+export const TABLET = window.matchMedia('(min-width: 761px) and (max-width: 1024px) and (orientation: portrait)');
 
 /** The desk view for the screen at hand — read when it is needed, not at load. */
 export function introView() {
-  return NARROW.matches ? INTRO_VIEW_NARROW : INTRO_VIEW;
+  if (NARROW.matches) return INTRO_VIEW_NARROW;
+  return TABLET.matches ? INTRO_VIEW_TABLET : INTRO_VIEW;
 }
 
 /**

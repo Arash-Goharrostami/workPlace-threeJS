@@ -2,15 +2,12 @@ import * as THREE from 'three';
 import { loadGLB, useRenderer } from './gltfLoader.js';
 import { cubeSound } from './cubeSound.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
-import { createSketchOutline } from './sketchOutline.js';
 import { useRenderLook } from './renderLook.js';
 import { paletteFor } from './palette.js';
 import { currentTheme, onThemeChange } from './theme.js';
 
 /**
- * The cube's own light in the Paralives look, where its material takes light (the
- * sketch's flat paint does not, and needs none): a sky-over-ground fill in the palette's
+ * The cube's own light: a sky-over-ground fill in the palette's
  * day or evening colours, and a key from the upper left front in a neutral cool white
  * in both themes — the lamp's warm colour turned the silver tiles yellow.
  */
@@ -22,9 +19,8 @@ const CUBE_LIGHT = { fill: 1.1, key: 1.6, from: [-3, 4, 6], color: 0xf2f4f8 };
  * `solved` is what the welcome card waits on. Turned by hand meanwhile.
  *
  * A scene of its own, on the overlay's canvas, so it needs nothing of the room's. It is
- * drawn the way the cube on the desk is (`rubiksCube.js`): flat paint in `STYLE.cube`,
- * inked by an outline pass of its own, each piece a part so the lines between them
- * are drawn and still are while a layer turns. It is its own entry (`loading.js`, the first module script in
+ * styled the way the cube on the desk is (`rubiksCube.js`), in `STYLE.cube`, lit by a
+ * rig of its own (`CUBE_LIGHT`). It is its own entry (`loading.js`, the first module script in
  * `index.html`), so it runs as soon as three.js and the loader are in rather than
  * waiting on the rest of `main.js`'s graph; the model itself is fetched ahead of the
  * scripts through the `<link rel="preload">` there — which is why it was shrunk to
@@ -92,7 +88,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
   let markStalled;
   const stalled = new Promise((resolve) => { markStalled = resolve; });
   const giveUpNow = () => { markSolved(); markStalled(); };
-  const inert = { setProgress() {}, solved, stalled, restedAfterSolve: () => solved, leave: () => solved, stop() {} };
+  const inert = { setProgress() {}, solved, stalled, restedAfterSolve: () => solved, stop() {} };
   if (!canvas) { giveUpNow(); return inert; }
   let renderer;
   try {
@@ -104,29 +100,23 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
   useRenderer(renderer);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  // The ink, without the night pass: the lamp that lights the room at night is not here.
-  // The Paralives look draws none, and is tone mapped and lit as the room is.
-  const sketchLook = currentLook() === 'sketch';
-  const outline = sketchLook ? createSketchOutline(renderer, { night: false }) : null;
-
+  // Tone mapped and lit as the room is.
   const scene = new THREE.Scene();
-  if (!sketchLook) {
-    useRenderLook(renderer);
-    const hemi = new THREE.HemisphereLight();
-    const key = new THREE.DirectionalLight();
-    key.position.set(...CUBE_LIGHT.from);
-    scene.add(hemi, key);
-    const light = (theme) => {
-      const palette = paletteFor(theme);
-      hemi.color.set(palette.skyLight);
-      hemi.groundColor.set(palette.groundLight);
-      hemi.intensity = CUBE_LIGHT.fill;
-      key.color.set(CUBE_LIGHT.color);
-      key.intensity = CUBE_LIGHT.key;
-    };
-    light(currentTheme());
-    onThemeChange(light);
-  }
+  useRenderLook(renderer);
+  const hemi = new THREE.HemisphereLight();
+  const key = new THREE.DirectionalLight();
+  key.position.set(...CUBE_LIGHT.from);
+  scene.add(hemi, key);
+  const light = (theme) => {
+    const palette = paletteFor(theme);
+    hemi.color.set(palette.skyLight);
+    hemi.groundColor.set(palette.groundLight);
+    hemi.intensity = CUBE_LIGHT.fill;
+    key.color.set(CUBE_LIGHT.color);
+    key.intensity = CUBE_LIGHT.key;
+  };
+  light(currentTheme());
+  onThemeChange(light);
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
   camera.position.set(0, 0, 10);
 
@@ -306,7 +296,6 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
       spin.y *= k;
     }
     renderer.render(scene, camera);
-    outline?.render(scene, camera);
   };
 
   loadGLB(MODEL_URL).then((gltf) => {
@@ -369,15 +358,6 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
   const setProgress = (fraction) => {
     progress = Math.max(progress, Math.min(1, fraction));
   };
-  /** The exit — sinks and fades the way it came — resolved once it has played out. */
-  const leave = () => new Promise((resolve) => {
-    if (!canvas.classList.contains('in')) { resolve(); return; }
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    canvas.addEventListener('transitionend', finish, { once: true });
-    setTimeout(finish, 700);
-    canvas.classList.remove('in');
-  });
   /** Resolves once the cube is solved and at least `ms` have passed since it was. */
   const restedAfterSolve = async (ms) => {
     await solved;
@@ -395,7 +375,6 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
     canvas.removeEventListener('pointerup', onUp);
     canvas.removeEventListener('pointercancel', onUp);
     cubeSound.stop();
-    outline?.target.dispose();
     scene.traverse((node) => {
       node.geometry?.dispose();
       const materials = Array.isArray(node.material) ? node.material : node.material ? [node.material] : [];
@@ -406,7 +385,7 @@ export function startLoadingCube(canvas, { giveUp = 0, sound = true } = {}) {
     });
     renderer.dispose();
   };
-  return { setProgress, solved, stalled, restedAfterSolve, leave, stop };
+  return { setProgress, solved, stalled, restedAfterSolve, stop };
 }
 
 export const loadingCube = startLoadingCube(document.getElementById('loading-cube'));

@@ -5,12 +5,14 @@
  * again when `loadFace()` resolves — the résumé's pages (`resume/screen.js`) and the
  * phone's screen (`phoneScreen.js`) both do.
  *
- * Caveat is also the page's own handwriting: `index.html` and `error.html` declare the
- * same file in an `@font-face` for their chrome. If it is renamed, move all three.
+ * Caveat is the handwriting on the room's canvases (the sticky notes, the wall story,
+ * the Notes app). Nunito is also the page's own face: `index.html` and `error.html`
+ * declare the same file in an `@font-face` for their chrome. If it is renamed, move all
+ * three.
  */
 const FACES = {
   Caveat: 'fonts/caveat.woff2',
-  // The Paralives look's rounded sans, the one `paralivesUi.css` declares for the page.
+  // The rounded sans the page's chrome is set in.
   Nunito: 'fonts/nunito.woff2',
 };
 const loaded = new Map();

@@ -1,6 +1,4 @@
 import { CV_FILENAME } from './content.js';
-import { drawPortfolioPage } from './portfolioPage.js';
-import { sheetToPdfBlob } from './pdf.js';
 
 /**
  * The CV section, read on the paper tablet itself.
@@ -9,9 +7,9 @@ import { sheetToPdfBlob } from './pdf.js';
  * tablet (`src/paperTablet.js`) is the whole CV on one page, so there is no sidebar to
  * build and — unlike the monitor and the laptop — nothing to scroll. What the section
  * adds is one question. A click on the page brings up a small card asking whether to
- * download the CV as a PDF — built on the spot from the same sheet (`pdf.js`), so there
- * is no file to keep in step; a click on the board or the clip around it is the step
- * back out to the room, the way it is for every other prop.
+ * download the CV as a PDF — `public/cv.pdf`, the document the sheet's text is copied
+ * from (`CV` in `content.js`), so the two are kept in step by hand; a click on the
+ * board or the clip around it is the step back out to the room, the way it is for every other prop.
  *
  * Same contract as `phoneApps.js`: `hover` says whether the pointer is on something
  * clickable, `open` works the click and returns the HUD line for it (or null when it
@@ -37,22 +35,12 @@ export function setupSheetPrompt({ group }) {
     if (card) card.classList.toggle('is-open', on);
   };
 
-  /**
-   * Draws the sheet afresh, wraps it as a PDF and hands it to the browser as a
-   * download. A failure is logged, not thrown: the card still closes and the room
-   * carries on.
-   */
+  /** Hands `public/cv.pdf` to the browser as a download, saved as `CV_FILENAME`. */
   const download = () => {
-    try {
-      const url = URL.createObjectURL(sheetToPdfBlob(drawPortfolioPage()));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = CV_FILENAME;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (err) {
-      console.warn('[resume] could not build the CV PDF', err);
-    }
+    const a = document.createElement('a');
+    a.href = `${import.meta.env.BASE_URL}cv.pdf`;
+    a.download = CV_FILENAME;
+    a.click();
   };
 
   // Either answer puts the card away.

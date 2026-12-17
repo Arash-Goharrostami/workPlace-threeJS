@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB } from './gltfLoader.js';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
 
 /**
  * The rug from the WorkDesk3D project, laid on the floor under the chair. Run
@@ -104,12 +103,9 @@ export async function addCarpet(parent, chair, floor, desk) {
     }
   });
 
-  // Drawn in the sketch theme: its pattern snapped, pixel by pixel, to the rug's own two
-  // greys (`STYLE.carpet`). Flat paint takes no shadow, so it is given the room's own
-  // shadow-only copy once it is laid (`addShadowOverlay()` in `roomSketch.js`). The
-  // Paralives look snaps it to one solid dark grey instead (no flecks from stray
-  // pixels), and its fabric takes the room's shadows itself.
-  const palette = currentLook() === 'sketch' ? STYLE.carpet.palette : STYLE.carpet.paralives.palette;
+  // Snapped to one solid dark grey (no flecks from stray pixels); its fabric takes the
+  // room's shadows itself.
+  const { palette } = STYLE.carpet.paralives;
   const byMap = {};
   carpet.traverse((node) => {
     if (node.isMesh && node.material?.map) byMap[node.material.name] = { texel: true, palette };

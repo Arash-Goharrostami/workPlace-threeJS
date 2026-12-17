@@ -1,13 +1,14 @@
 import * as THREE from 'three';
+import { onCanvasClick, setPointer } from '../canvasClick.js';
 
 /**
  * Makes the props themselves clickable, not just their labels.
  *
- * Hovering a readable prop is passed on to `outlines.hover()` — a no-op now the blue
- * rim is gone (see `index.js`) — and clicking it opens that section.
+ * Only readable props and the guitar and cube glow on hover.
  *
- * The *rim* is recomputed once per rendered frame off the last pointer position, so a
- * fast sweep across the desk costs one cast, not thirty. The *click* casts again on
+ * The hover target is recomputed off the last pointer position, at most every `HOVER_MS` and
+ * only when the pointer or the view has moved, so a fast sweep across the desk costs a
+ * few casts, not one a frame. The *click* casts again on
  * release rather than trusting that frame's answer: the two are only the same when a
  * frame has been drawn in between, which is not guaranteed on a backgrounded tab, on a
  * throttled one, or when press and release fall inside a single frame.
@@ -17,11 +18,11 @@ import * as THREE from 'three';
  * nor, once a section is open, close it.
  */
 
-/** How far the pointer may travel between press and release and still count as a click. */
-const CLICK_SLOP = 4;
+/** The least time between two hover casts while the pointer or the view moves, in ms. */
+const HOVER_MS = 50;
 
 export function setupPicking({
-  anchors, camera, canvas, outlines, swallow = [],
+  anchors, camera, canvas, model, outlines, guitarObject, cubeObject, onCube, swallow = [], props = () => [],
   onOpen, onHover, onDismiss, onMiss, onScreenClick, onScreenHover,
 }) {
   const raycaster = new THREE.Raycaster();
@@ -29,12 +30,17 @@ export function setupPicking({
   const targets = Object.entries(anchors).map(([key, anchor]) => ({ key, object: anchor.object }));
 
   let hovered = null;
+  /** The guitar or cube when hovered. */
+  let hoveredProp = null;
   let inside = false;
-  let pressed = null;
   let enabled = true;
   let reading = null;
   /** The prop being read and its screen's plane, if it has one — see `castReading()`. */
   let readPlane = null;
+  /** What the last hover cast was made from — see `update()`. */
+  const castFrom = {
+    at: 0, pointer: new THREE.Vector2(NaN, NaN), view: new THREE.Matrix4(), projection: new THREE.Matrix4(),
+  };
   /**
    * Where the pointer last landed on the prop being read, in that plane's UVs.
    *
@@ -46,27 +52,16 @@ export function setupPicking({
 
   /** Puts an event's position into the -1..1 space the raycaster wants. */
   const track = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
+    setPointer(pointer, canvas, event);
     inside = true;
   };
 
   canvas.addEventListener('pointermove', track);
   canvas.addEventListener('pointerleave', () => {
     inside = false;
+    castFrom.pointer.set(NaN, NaN);
   });
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-
+  onCanvasClick(canvas, (event) => {
     // Cast from where the pointer actually is now. `hovered` is a frame's worth of
     // stale, and on a click that lands between two frames it is still null.
     track(event);
@@ -75,7 +70,7 @@ export function setupPicking({
     // reachable: another readable prop is opened outright, the way a dock button
     // does it, and a click on anything else puts the camera back.
     if (!enabled) {
-      const { key, hit } = cast();
+      const { key, hit, swallowed } = cast();
       // The one thing still live while reading: a window drawn on the prop's own
       // screen, whose rows are clicked where they are. Only for the prop being read —
       // clicking a monitor from across the room has to fly to it, not pick a row off
@@ -87,16 +82,17 @@ export function setupPicking({
       }
       // Something with a click of its own (the magazine, the guitar…) answers that
       // click itself; the camera stays on what is being read.
-      if (hitsSwallowed()) return;
+      if (swallowed) return;
       if (reading && key !== reading) onDismiss();
       return;
     }
 
-    const { key } = cast();
+    const { key, prop, swallowed } = cast();
+    if (prop && prop === cubeObject) return onCube();
     if (key) onOpen(key);
     // A click on nothing readable brings the room back to its overview — unless it was
     // on something with a click of its own (the guitar), which is not nothing.
-    else if (!hitsSwallowed()) onMiss?.();
+    else if (!swallowed) onMiss?.();
   });
 
   /** Recasts from the last pointer position and moves the rim if it landed elsewhere. */
@@ -114,30 +110,50 @@ export function setupPicking({
       return;
     }
 
-    const { key } = inside ? cast() : { key: null };
-    if (key === hovered) return;
+    // The cast runs the ray through the whole room's triangles, so it is skipped while neither the pointer nor the view
+    // has moved, and run at most every `HOVER_MS` while they do.
+    if (inside) {
+      const now = performance.now();
+      const still = pointer.equals(castFrom.pointer)
+        && camera.matrixWorld.equals(castFrom.view)
+        && camera.projectionMatrix.equals(castFrom.projection);
+      if (still || now - castFrom.at < HOVER_MS) return;
+      castFrom.at = now;
+      castFrom.pointer.copy(pointer);
+      castFrom.view.copy(camera.matrixWorld);
+      castFrom.projection.copy(camera.projectionMatrix);
+    }
+    const { key, prop } = inside ? cast() : { key: null, prop: null };
+    if (key === hovered && prop === hoveredProp) return;
 
+    const keyChanged = key !== hovered;
     hovered = key;
-    outlines.hover(hovered ? anchors[hovered].object : null);
+    hoveredProp = prop;
+    outlines.hover(hovered ? anchors[hovered].object : prop);
 
-    canvas.style.cursor = hovered ? 'pointer' : '';
-    onHover?.(hovered);
+    canvas.style.cursor = hovered || prop ? 'pointer' : '';
+    if (keyChanged) onHover?.(hovered);
   };
 
   /**
-   * The nearest readable prop under the pointer, and the intersection itself — the hit
-   * carries the UV a window on that prop's screen needs to turn a click into a row.
+   * What the pointer is on: the nearest thing drawn under it (`nearestHit()`) and what
+   * that belongs to — a readable prop (`key`), the guitar or cube (`prop`), or anything with
+   * a click of its own (`swallowed`, `props()` among them). The room is cast whole so that
+   * whatever is in front answers: a figurine before a display, the desk before the Mac
+   * Pro. The hit carries the UV a window on a prop's screen needs to turn a click into a row.
    */
   function cast() {
     raycaster.setFromCamera(pointer, camera);
-    // Every readable prop at once, so the nearest wins outright — casting against the
-    // whole room and then walking up would let the desk in front of a prop swallow it.
-    const hit = raycaster.intersectObjects(
-      targets.map((t) => t.object),
-      true
-    )[0];
-    if (!hit) return { key: null, hit: null };
-    return { key: targets.find((t) => contains(t.object, hit.object))?.key ?? null, hit };
+    const hit = nearestHit(raycaster, model);
+    const live = props();
+    // Walked up from the mesh, so the innermost owner wins should one hold another.
+    for (let o = hit?.object; o; o = o.parent) {
+      const target = targets.find((t) => t.object === o);
+      if (target) return { key: target.key, prop: null, swallowed: false, hit };
+      if (o === guitarObject || o === cubeObject) return { key: null, prop: o, swallowed: true, hit };
+      if (swallow.includes(o) || live.includes(o)) return { key: null, prop: null, swallowed: true, hit };
+    }
+    return { key: null, prop: null, swallowed: false, hit };
   }
 
   /**
@@ -165,13 +181,6 @@ export function setupPicking({
     return hit ? { key: reading, hit } : { key: null, hit: null };
   }
 
-  /** Whether the pointer is on one of the `swallow` objects, which take their own clicks. */
-  function hitsSwallowed() {
-    if (!swallow.length) return false;
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObjects(swallow, true).length > 0;
-  }
-
   /**
    * While a section is open the props are no longer live: the room is being read, not
    * browsed, and a stray rim behind the sidebar only distracts. The prop being read
@@ -184,13 +193,16 @@ export function setupPicking({
 
   const setEnabled = (value) => {
     enabled = value;
+    // Back to browsing: the next frame casts afresh, even if nothing has moved.
+    castFrom.pointer.set(NaN, NaN);
     if (value) {
       onScreenHover?.(reading, null);
       screenUv = null;
     }
-    if (!value && hovered) {
+    if (!value && (hovered || hoveredProp)) {
       outlines.hover(null);
       hovered = null;
+      hoveredProp = null;
       canvas.style.cursor = '';
       onHover?.(null);
     }
@@ -205,8 +217,23 @@ export function setupPicking({
   };
 }
 
+/**
+ * The nearest hit of `raycaster` on what is drawn under `root`. Things in the room that
+ * draw nothing — a hidden node or one under it, an invisible material — are passed
+ * through rather than taken for what is in front; a mesh that must never take a click
+ * (a glow, a shadow overlay) says so with `raycast = () => {}`, as `lampLight.js` does.
+ */
+export function nearestHit(raycaster, root) {
+  return raycaster.intersectObject(root, true).find((hit) => {
+    const { material } = hit.object;
+    if ((Array.isArray(material) ? material[hit.face?.materialIndex] : material)?.visible === false) return false;
+    for (let o = hit.object; o; o = o.parent) if (!o.visible) return false;
+    return true;
+  }) ?? null;
+}
+
 /** Whether `node` sits anywhere under `root`. */
-function contains(root, node) {
+export function contains(root, node) {
   for (let o = node; o; o = o.parent) {
     if (o === root) return true;
   }

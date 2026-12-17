@@ -2,23 +2,22 @@ import './canvasCompat.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { setupEnvironment } from './environment.js';
+import { UP } from './shadowBake.js';
 import { TIER, LOW, QUALITY, adaptiveResolution } from './quality.js';
 import { loadModel } from './loadModel.js';
 import { setMaxAnisotropy } from './textures.js';
 import { useRenderer } from './gltfLoader.js';
 import { setupResume } from './resume/index.js';
-import { HOME_VIEW, introView, placeView } from './homeView.js';
+import { HOME_VIEW, NARROW, TABLET, introView, placeView } from './homeView.js';
 import { createGuitarSound, setupGuitarStrum } from './guitarStrum.js';
 import { setupMagazine } from './magazine.js';
 import { setupMouseClick } from './mouseClick.js';
 import { setupMugClick } from './mugClick.js';
 import { setupClickSound } from './clickSound.js';
-import { setupRubiksClick } from './rubiksCube.js';
 import { setupPencilNudge } from './pencilNudge.js';
+import { hop, propsMoving, pulse, setupPropClick, spin, swing } from './propClick.js';
 import { ui } from './overlay.js';
-import { createSketchOutline } from './sketchOutline.js';
 import { useRenderLook } from './renderLook.js';
-import { currentLook } from './look.js';
 import { forgetTheme } from './theme.js';
 
 // The room has two modes. By default it is a resume: the props themselves are the
@@ -143,9 +142,6 @@ controls.autoRotateSpeed = 0.8;
 controls.rotateSpeed = -1;
 
 const environment = setupEnvironment(scene, renderer);
-// The sketch theme's ink, drawn over each frame (see `sketch.js`); the Paralives look
-// (`look.js`) draws none.
-const outline = currentLook() === 'sketch' ? createSketchOutline(renderer) : null;
 let stats = null;
 if (DEBUG) {
   import('./debugPanel.js').then(({ setupDebugPanel }) => {
@@ -165,6 +161,12 @@ loadModel({ scene, camera, controls, environment, ui }).then((model) => {
     return;
   }
   roomUp = true;
+  // The floor, the walls and the desk top read their shadows from a bake (`shadowBake.js`).
+  const floor = model.getObjectByName('floor');
+  const middle = floor && new THREE.Box3().setFromObject(floor).getCenter(new THREE.Vector3());
+  environment.bake.add(floor, { facing: UP });
+  for (const name of ['wall1', 'wall2']) environment.bake.add(model.getObjectByName(name), { toward: middle });
+  environment.bake.add(model.getObjectByName('Desk_replacement'), { facing: UP, material: 'desk_wood_top' });
   // In both modes: the guitar answers a click whatever else the room is doing — except
   // while the camera is down on it, where `guitarPlay.js` plays it instead.
   const guitarSound = createGuitarSound();
@@ -188,15 +190,31 @@ loadModel({ scene, camera, controls, environment, ui }).then((model) => {
     camera, canvas: renderer.domElement, url: 'audio/liveChat.mp3',
     objects: ['AirPods_Max', 'HomePod_mini', 'HomePod_mini_2'].map((name) => model.getObjectByName(name)),
   });
-  // …and the Rubik's cube, turning its top layer a quarter at a time.
-  setupRubiksClick({
-    camera, canvas: renderer.domElement, cube: model.getObjectByName('Rubiks_cube'),
-    onMoved: () => environment.refreshShadows(),
-  });
   // …and the Pencil, shifting and turning a little where it lies.
   setupPencilNudge({
     camera, canvas: renderer.domElement, pencil: model.getObjectByName('Apple_Pencil'),
     onMoved: () => environment.refreshShadows(),
+  });
+  // …and every other prop, which had nothing to say: a hop, or a flare of its glow where
+  // a cable holds it (or, on the receiver, the multimeter stands on it); each lamp turns
+  // itself on and off (`userData.toggleLight`, set by its module; the remote works the
+  // ScreenBar), the chair spins round and the telescope swings on its mount.
+  const toggleLight = (object) => object?.traverse((node) => node.userData.toggleLight?.());
+  const lamp = (react, of = (object) => object) => (object) => react(object) && toggleLight(of(object));
+  const screenbar = () => model.getObjectByName('BenQ_ScreenBar_Halo');
+  const reactions = {
+    Desk_lamp: lamp(hop), Screenbar_remote: lamp(hop, screenbar), BenQ_ScreenBar_Halo: lamp(pulse), Wall_lamp: lamp(pulse),
+    Chair01_Chair: spin, Telescope: swing,
+    Mac_Pro: pulse, '3D_printer': pulse, Soldering_kit: pulse, Soldering_station: pulse, Radio_receiver: pulse,
+  };
+  for (const name of [
+    'Hollow_Knight', 'Hornet', 'Filament_spools', 'Screwdriver_case', 'Screwdriver_loose', 'Multimeter',
+    'Oscilloscope', 'Sticky_note_1', 'Sticky_note_2', 'Apple_Watch_SE', 'Magic_Keyboard', 'Magic_Trackpad',
+  ]) reactions[name] = hop;
+  const propClick = setupPropClick({
+    camera, canvas: renderer.domElement, model,
+    props: Object.entries(reactions).map(([name, react]) => ({ name, react })),
+    enabled: () => !(resume?.playingGuitar ?? false),
   });
   printer = model.getObjectByName('3D_printer');
   // The printer's motors need a gesture before a browser lets them be heard.
@@ -226,6 +244,7 @@ loadModel({ scene, camera, controls, environment, ui }).then((model) => {
       },
       idleMs: INTRO_RETURN_MS,
       guitarSound,
+      props: propClick.objects,
     });
     // Parked high over the room while the welcome card is up, so that Start reveals the
     // camera sinking to the home view, with the prompt opening while it still settles.
@@ -242,6 +261,10 @@ loadModel({ scene, camera, controls, environment, ui }).then((model) => {
         ui.begin().then(() => descentLanded).then(() => {
           startPrinter();
           resume.intro(placeView(environment.bounds, camera, introView()));
+          // Turned or resized across a breakpoint, the desk is framed again for the new
+          // shape. Media queries report after the resize steps, so the aspect is current.
+          const reframe = () => resume.reframe(placeView(environment.bounds, camera, introView()));
+          for (const query of [NARROW, TABLET]) query.addEventListener('change', reframe);
         });
       }, PROMPT_AT);
     });
@@ -355,12 +378,15 @@ const descentLanded = new Promise((resolve) => { landDescent = resolve; });
 // display's full rate either. Idle, it draws at `IDLE_FPS`; while something is actually
 // moving the camera (a drag, a flight, the opening descent, a recent pointer) it goes
 // back to every frame. `dt` is still the real clock delta, so nothing moves slower.
-const IDLE_FPS = LOW ? 15 : 30;
+// 20 rather than 30: idle frames are most of what the GPU draws while the room is only
+// looked at (~4 ms each), and the printer's carriage still reads as smooth at 20.
+const IDLE_FPS = LOW ? 15 : 20;
 const IDLE_INTERVAL = 1000 / IDLE_FPS;
 /** How long after the last pointer move the full rate is held, in ms. */
 const ACTIVE_HOLD = 1000;
 let lastFrameAt = 0;
 let activeUntil = 0;
+let piecesWereMoving = false;
 let dragging = false;
 const touch = () => { activeUntil = performance.now() + ACTIVE_HOLD; };
 renderer.domElement.addEventListener('pointermove', touch, { passive: true });
@@ -403,7 +429,7 @@ controls.addEventListener('change', () => {
   }, INTRO_RETURN_MS);
 });
 const isActive = (now) =>
-  dragging || now < activeUntil || descent !== null || (resume?.isBusy() ?? false);
+  dragging || now < activeUntil || descent !== null || (resume?.isBusy() ?? false) || propsMoving();
 
 // Nothing is drawn while the tab is hidden, and the clock is reset on the way back so
 // the printer does not get handed the whole absence as one step.
@@ -425,12 +451,19 @@ renderer.setAnimationLoop(() => {
   // in `controls` then settles.
   descent?.update();
   resume?.update(dt);
+  // The shadow maps are cached (`refreshShadows()`): while chess pieces glide they are
+  // redrawn each frame, and once more on the frame they land, or the shadows stay behind.
+  // The bake waits for the landing: the gliding shadows fall on the board, which is live.
+  // A clicked prop's hop or spin (`propClick.js`) the same.
+  const piecesMoving = (resume?.piecesMoving() ?? false) || propsMoving();
+  if (piecesMoving || piecesWereMoving) environment.refreshShadows({ rebake: !piecesMoving });
+  piecesWereMoving = piecesMoving;
   controls.update();
+  environment.bake.update();
   renderer.render(scene, camera);
-  outline?.render(scene, camera);
   stats?.update();
 });
 
 // Handy for debugging from the browser console. `resume` is filled in once the room
 // has loaded, and stays null in `?debug` mode.
-window.__viewer = { renderer, scene, camera, controls, outline, get resume() { return resume; } };
+window.__viewer = { renderer, scene, camera, controls, get resume() { return resume; } };

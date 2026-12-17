@@ -67,14 +67,10 @@ export const FIGURES = [
     // Moved off the desk's far corner to stand beside the Knight once her plinth was
     // shrunk; the readout's ×1.029 is folded into `height`.
     name: 'Hornet', url: 'models/hornet.glb', height: 14.4, position: [-7.3, 100.0, -111.3], rotation: [0, 17.7, 0],
-    // Drawn in the sketch theme: flat paint and ink, her mask's eyes read off its map.
-    // `inkFull`: her cloak, legs and needle are far more detail than the room's simple
-    // props, so from the desk view she takes a finer pen and drops her inside lines,
-    // and only from about twice as close is she drawn with the full line.
-    // `creasesOnly`: her cloak is rippled and simplified, and traced every ripple in ink.
+    // Her mask's eyes read off its map.
     sketch: {
       style: STYLE.hornet,
-      options: { byMap: { Material_007: { texel: true, threshold: 0.5, light: STYLE.hornet.mask } }, inkFull: 140, creasesOnly: true },
+      options: { byMap: { Material_007: { texel: true, threshold: 0.5, light: STYLE.hornet.mask } } },
     },
   },
 ];

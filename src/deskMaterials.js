@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import { sketchObject, STYLE } from './sketch.js';
-import { currentLook } from './look.js';
 
 /**
- * The desk's paint, in the sketch theme: a flat mahogany top with a few darker grain
- * streaks drawn along the board, the trestles' shelf boards the same wood a step
- * darker, and the legs and frame near-black — all inked like the props
- * (`STYLE.desk`).
+ * The desk's materials: the top, the trestles' shelf boards a step darker, and the legs
+ * and frame (`STYLE.desk`). The grain is the shader's (`wood`).
  *
  * It used to wear the Computer Workspace Pack's photographed wood and metal, eight PBR
- * maps; flat paint reads none of them, and the planar grain here is drawn in code.
+ * maps; the styled material reads none of them.
  *
  * `desk.glb` is one mesh, one material as it comes out of the conversion, so it is
  * split here into the three — cut at the underside of the top slab, the shelves found
@@ -29,9 +26,6 @@ const TOP = 'desk_wood_top';
 const SHELF = 'desk_wood_shelf';
 const FRAME = 'desk_metal_frame';
 
-/** The grain drawing's pixels per scene unit (centimetre) along the board. */
-const GRAIN_PER_UNIT = 6;
-
 /** Vertices within this of the top surface delimit the tabletop slab. */
 const TOP_EPSILON = 0.5;
 
@@ -46,9 +40,8 @@ const SHELF_MIN_AREA = 1000;
 const SHELF_MERGE_GAP = 4;
 
 /**
- * Splits the desk into a top, shelf boards and a frame, paints them flat and inks
- * them, and lays the drawn grain over the top. The corner patch joins the top so the
- * surface stays continuous.
+ * Splits the desk into a top, shelf boards and a frame and styles them. The corner patch
+ * joins the top so the surface stays continuous.
  */
 export function applyDeskMaterials(desk) {
   desk.updateMatrixWorld(true);
@@ -72,70 +65,6 @@ export function applyDeskMaterials(desk) {
   });
 
   sketchObject(desk, STYLE.desk);
-  // The Paralives look's grain is the shader's (`wood`): no canvas to draw it on.
-  if (currentLook() !== 'sketch') return null;
-
-  // The top's flat paint, swapped for the same colour with its grain drawn on.
-  const grained = grainMaterial(box);
-  desk.traverse((node) => {
-    if (!node.isMesh) return;
-    const swap = (material) => (material?.name === TOP ? grained : material);
-    node.material = Array.isArray(node.material) ? node.material.map(swap) : swap(node.material);
-  });
-
-  return { top: grained };
-}
-
-/**
- * The top's paint with its grain: long, gently wavering streaks a shade darker than the
- * board, and a few lighter ones, running along the desk's length — drawn once over the
- * whole top, which the planar UVs below span 0…1.
- */
-function grainMaterial(box) {
-  const size = box.getSize(new THREE.Vector3());
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.min(2048, Math.round(size.x * GRAIN_PER_UNIT));
-  canvas.height = Math.min(2048, Math.round(size.z * GRAIN_PER_UNIT));
-  const ctx = canvas.getContext('2d');
-  const { width: w, height: h } = canvas;
-  const colour = (hex) => `#${new THREE.Color(hex).getHexString()}`;
-  ctx.fillStyle = colour(STYLE.desk.fills[TOP]);
-  ctx.fillRect(0, 0, w, h);
-
-  // Seeded, so the board is the same on every visit.
-  let seed = 7;
-  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  ctx.lineCap = 'round';
-  const streak = (y, style, width) => {
-    ctx.strokeStyle = style;
-    ctx.lineWidth = width;
-    const amplitude = h * (0.004 + random() * 0.01);
-    const waves = 1 + random() * 2;
-    const phase = random() * Math.PI * 2;
-    const from = random() * w * 0.3 - w * 0.1;
-    const to = w * (0.6 + random() * 0.5);
-    ctx.beginPath();
-    for (let x = from; x <= to; x += 8) {
-      const at = y + Math.sin(phase + (x / w) * Math.PI * 2 * waves) * amplitude;
-      if (x === from) ctx.moveTo(x, at);
-      else ctx.lineTo(x, at);
-    }
-    ctx.stroke();
-  };
-  const rows = Math.round(h / 28);
-  for (let i = 0; i < rows; i++) {
-    const y = (i + random()) * (h / rows);
-    if (random() < 0.7) streak(y, colour(STYLE.desk.grain), 2 + random() * 2.5);
-    else streak(y, colour(STYLE.desk.grainLight), 1.5 + random() * 1.5);
-  }
-
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const material = new THREE.MeshBasicMaterial({ name: TOP, map, toneMapped: false });
-  material.userData.keepColor = true;
-  material.userData.sketch = true;
-  return material;
 }
 
 /** Height of the tabletop slab's underside: the highest vertex level below the top. */

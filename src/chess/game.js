@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { Chess } from 'chess.js';
 import { readBoard } from './board.js';
 import { createEngine, LEVELS } from './engine.js';
-import { currentLook } from '../look.js';
 import { tonePaint } from '../style.js';
 
 /**
@@ -133,7 +132,7 @@ export function setupChess({ group }) {
 
   const materials = {};
   // The Paralives look's tiles are the same colours, toned (`tonePaint()`).
-  const tileColour = (role) => (currentLook() === 'sketch' ? TILE_COLORS[role] : tonePaint(TILE_COLORS[role]));
+  const tileColour = (role) => tonePaint(TILE_COLORS[role]);
   for (const role of ROLES) {
     // Flat see-through colour, in the sketch theme, rather than glass: a transmissive
     // material also cost the GPU a second render of the scene behind it.
@@ -400,11 +399,8 @@ export function setupChess({ group }) {
   });
   const showCard = (on) => {
     card?.classList.toggle('is-open', on);
-    // The level is as wide as the dock's Menu pill below it, so the restart lines up
-    // over Contact: two rows of one set. Measured on opening — the pill's width is its
-    // label's, which only layout knows.
-    const menuBtn = document.getElementById('menu-btn');
-    if (on && levelEl && menuBtn?.offsetWidth) levelEl.style.width = `${menuBtn.offsetWidth}px`;
+    // The level keeps its own width (its longest option's): pinned to the Menu pill's,
+    // "Level 10" could not fit.
     if (!on) askNew(false);
   };
   const setStatus = (text) => {
@@ -586,6 +582,8 @@ export function setupChess({ group }) {
   };
 
   const busy = () => tweens.length > 0 || thinking;
+  /** Pieces actually in motion (not the think pause): their shadows have to follow. */
+  const moving = () => tweens.length > 0;
 
-  return { hover, open, enter, reset, update, busy };
+  return { hover, open, enter, reset, update, busy, moving };
 }

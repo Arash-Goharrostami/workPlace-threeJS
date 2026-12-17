@@ -16,12 +16,12 @@
  * a phone speaker. A downloaded track is the same file, so it is mono 48k too.
  * The originals are in `tmp/originals/audio/`; the title and artist on each card are what
  * the file's own tags said, and the cover is the art those tags carried, pulled out to
- * `public/audio/covers/` at 256² so it shows before the track itself is fetched. The
+ * `public/audio/covers/thumbs/` at 128² so it shows before the track itself is fetched. The
  * `mark` and `art` pair is what the tile shows until it arrives, or if it never does.
  * `filename` is what the download button saves the track as — the on-card lowercase is
  * a style, not a name for a file.
  *
- * Nothing is fetched until ▶ is tapped (`preload = 'metadata'`), so the first press on a
+ * Only the audio source waits for play, so the first press on a
  * track is a download. The card shows that: `setLoading` swaps the glyph for a spinner
  * from the moment the browser starts waiting on data until sound is actually coming out,
  * so a tap that takes three seconds to answer reads as *loading*, not *ignored*.
@@ -30,7 +30,7 @@
 const TRACKS = [
   {
     file: 'audio/songs/noSurprises.mp3',
-    cover: 'audio/covers/noSurprises.jpg',
+    cover: 'audio/covers/thumbs/noSurprises.webp',
     filename: "No Surprises - Juliana Chahayed.mp3",
     title: 'no surprises',
     artist: 'juliana chahayed',
@@ -39,7 +39,7 @@ const TRACKS = [
   },
   {
     file: 'audio/songs/youreAllIWant.mp3',
-    cover: 'audio/covers/youreAllIWant.jpg',
+    cover: 'audio/covers/thumbs/youreAllIWant.webp',
     filename: "You're All I Want - Cigarettes After Sex.mp3",
     title: "you're all i want",
     artist: 'cigarettes after sex',
@@ -48,7 +48,7 @@ const TRACKS = [
   },
   {
     file: 'audio/songs/iDontKnowYouAnymore.mp3',
-    cover: 'audio/covers/iDontKnowYouAnymore.jpg',
+    cover: 'audio/covers/thumbs/iDontKnowYouAnymore.webp',
     filename: "i don't know you anymore - sombr.mp3",
     title: "i don't know you anymore",
     artist: 'sombr',
@@ -57,7 +57,7 @@ const TRACKS = [
   },
   {
     file: 'audio/songs/churchBells.mp3',
-    cover: 'audio/covers/churchBells.jpg',
+    cover: 'audio/covers/thumbs/churchBells.webp',
     filename: 'Church Bells - Henry Morris.mp3',
     title: 'church bells',
     artist: 'henry morris',
@@ -66,7 +66,7 @@ const TRACKS = [
   },
   {
     file: 'audio/songs/sailorSong.mp3',
-    cover: 'audio/covers/sailorSong.jpg',
+    cover: 'audio/covers/thumbs/sailorSong.webp',
     filename: 'Sailor Song - Gigi Perez.mp3',
     title: 'sailor song',
     artist: 'gigi perez',
@@ -87,19 +87,23 @@ const LIFT = 0.0012;
 
 export function setupPhonePlayer(card) {
   const audio = new Audio();
-  audio.preload = 'metadata';
+  audio.preload = 'none';
   audio.volume = START_VOLUME;
   card.setVolume(START_VOLUME);
 
   let index = 0;
   /** Whether the *user* has started playback, so a skip carries on rather than stopping. */
   let wanted = false;
+  let request = 0;
 
   const load = (next, autoplay) => {
     index = (next + TRACKS.length) % TRACKS.length;
     const track = TRACKS[index];
+    if (!autoplay && audio.hasAttribute('src')) {
+      audio.removeAttribute('src');
+      audio.load();
+    }
     card.setTrack(track);
-    audio.src = track.file;
     card.setProgress(0, 0);
     if (autoplay) start();
     else card.setPlaying(false);
@@ -116,16 +120,22 @@ export function setupPhonePlayer(card) {
 
   const start = () => {
     wanted = true;
+    const token = ++request;
+    const track = TRACKS[index];
+    if (audio.getAttribute('src') !== track.file || audio.error) {
+      audio.src = track.file;
+    }
     // A rejected play is not a failure worth throwing over — a tab that has never been
     // clicked simply stays paused, and the glyph has to say so.
     card.setLoading(starved());
     audio.play().then(
-      () => card.setPlaying(true),
-      () => { wanted = false; card.setPlaying(false); card.setLoading(false); }
+      () => { if (token === request) card.setPlaying(true); },
+      () => { if (token === request) pause(); }
     );
   };
 
   const pause = () => {
+    request++;
     wanted = false;
     audio.pause();
     card.setPlaying(false);

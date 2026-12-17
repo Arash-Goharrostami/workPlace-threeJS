@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { STYLE } from './sketch.js';
 import { styleObject } from './style.js';
-import { currentLook } from './look.js';
 
 /**
  * The skirting board along the foot of the window wall. The room model files it
@@ -71,7 +70,7 @@ export function dressSkirting(model, backWall = model.getObjectByName(BACK_WALL)
   board.traverse((node) => {
     if (node.isMesh) node.material = wood;
   });
-  if (currentLook() !== 'sketch') styleObject(board, STYLE.room);
+  styleObject(board, STYLE.room);
 
   return board;
 }

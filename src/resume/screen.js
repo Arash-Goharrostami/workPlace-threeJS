@@ -3,11 +3,12 @@ import { loadFace } from '../fonts.js';
 import { TIER, PHONE, PHONE_SCREEN_EDGE } from '../quality.js';
 import { makeCanvas, releaseCanvas } from '../canvasCompat.js';
 import { maxAnisotropy } from '../textures.js';
-import { SKETCH_LAYER } from '../sketch.js';
 import { currentTheme, onThemeChange } from '../theme.js';
 import { createNotesApp } from './notesApp.js';
 import { createTextEditApp } from './textEditApp.js';
 import { createStackApp } from './stackApp.js';
+import { createCalculator } from './calculator.js';
+import { hasSeen } from '../seen.js';
 import { forLook, ACCENT as SCREEN_ACCENT } from '../screenLook.js';
 
 /**
@@ -71,7 +72,7 @@ const NARROW_TYPE = 2;
  * Exported because `notesApp.js` draws a window around this same copy and has to match
  * it — a second palette there would drift the first time one of these changed.
  */
-// In the Paralives look, toned and with a blue accent (`forLook()`).
+// In the Paralives look, toned and with the cyan accent (`forLook()`).
 const SIDEBAR = forLook({
   INK: '#e7e9ee',
   INK_DIM: '#98a1b2',
@@ -160,8 +161,61 @@ export const SKETCH_PALETTES = forLook({
   },
 }, { light: SCREEN_ACCENT.light, dark: SCREEN_ACCENT.dark });
 
-/** The palette `section` is drawn in as a page: its theme's if `themed`, else today's. */
+/**
+ * The iPad's pad (`paper` in `content.js`): white ruled paper written on in a blue pen,
+ * a red one for the ticks and group words, in either room theme — the paper is lit by
+ * the glass, not the room.
+ */
+const PAPER = {
+  light: {
+    ink: '#1d4f91',
+    dim: 'rgba(29, 79, 145, 0.88)',
+    faint: 'rgba(29, 79, 145, 0.5)',
+    accent: '#c8372d',
+    accentTint: 'rgba(200, 55, 45, 0.10)',
+    accentLine: 'rgba(200, 55, 45, 0.35)',
+    line: 'rgba(60, 60, 67, 0.16)',
+    ground: '#ffffff',
+    cell: 'rgba(29, 79, 145, 0.03)',
+    card: '#ffffff',
+    flat: true,
+    rail: 'rgba(60, 60, 67, 0.08)',
+    thumb: '#8e8e93',
+    rule: 'rgba(90, 140, 200, 0.32)',
+    // The iPad's own chrome over it (`drawChrome()`).
+    status: '#1c1c1e',
+    tint: '#007aff',
+    chromeDim: '#8e8e93',
+    hairline: 'rgba(60, 60, 67, 0.2)',
+    barrel: '#ffffff',
+  },
+  // An evening page: charcoal, like the dark Notes window, in a light-blue pen.
+  dark: {
+    ink: '#9cc3ff',
+    dim: 'rgba(156, 195, 255, 0.88)',
+    faint: 'rgba(156, 195, 255, 0.45)',
+    accent: '#ff8a7a',
+    accentTint: 'rgba(255, 138, 122, 0.12)',
+    accentLine: 'rgba(255, 138, 122, 0.35)',
+    line: 'rgba(255, 255, 255, 0.14)',
+    ground: '#1c1e23',
+    cell: 'rgba(255, 255, 255, 0.03)',
+    card: '#26282e',
+    flat: true,
+    rail: 'rgba(255, 255, 255, 0.06)',
+    thumb: '#8e8e93',
+    rule: 'rgba(140, 170, 220, 0.18)',
+    status: '#f2f2f7',
+    tint: '#0a84ff',
+    chromeDim: '#8e8e93',
+    hairline: 'rgba(255, 255, 255, 0.16)',
+    barrel: '#3a3a3c',
+  },
+};
+
+/** The palette `section` is drawn in as a page: paper, its theme's if `themed`, else today's. */
 function paletteOf(section) {
+  if (section.paper) return PAPER[currentTheme()] ?? PAPER.light;
   return section.themed ? SKETCH_PALETTES[currentTheme()] ?? SKETCH_PALETTES.light : DEFAULT_PALETTE;
 }
 
@@ -577,7 +631,7 @@ function extent(points, axis) {
   return { min, max, mid: (min + max) / 2, size: max - min };
 }
 
-export function setupScreens() {
+export function setupScreens(onChecklist) {
   /** One plane per prop, with the section on it, kept for as long as the room is up. */
   const painted = new Map();
   /** Faces that have landed, so a repaint does not queue another. */
@@ -669,8 +723,10 @@ export function setupScreens() {
             // Opened at the end (`openAt` in `content.js`) or at the top.
             home: section.openAt === 'end' ? Math.max(0, full.laidHeight - view.height) : 0,
             radius: section.screenRadius ?? 0,
-            toolbar: section.toolbar ?? null,
-            header: section.appBar ?? null,
+            paper: Boolean(section.paper),
+            // The pad's Slide Over calculator (`calculator.js`), always on; it keeps its
+            // sum until the page is painted again.
+            calc: section.calculator ? createCalculator() : null,
             palette: paletteOf(section),
           };
       if (!app) {
@@ -728,16 +784,10 @@ export function setupScreens() {
         })
       );
       plane.name = `${prop.name}_section`;
-      // A screen, not glass: it hides the ink of the model behind it (`sketchOutline.js`)
-      // even though its material is transparent for the soft edge of its rounded corners.
-      plane.userData.hidesInk = true;
-      // And drawn into the ink's buffer as a flat part of the model: left out, the
-      // picture was unsketched beside the sketched bezel, and inked as an outline all
-      // round it. Flush with the glass, it now draws no line at all.
-      plane.layers.enable(SKETCH_LAYER);
       // Inert, except for a window: its rows are clicked on the monitor itself, so this
       // one plane has to be castable for `picking.js` to find a UV on it.
-      if (!app) plane.raycast = () => {};
+      // The pad's calculator is clicked on the glass too.
+      if (!app && !section.calculator) plane.raycast = () => {};
 
       // Square to the glass, because those are the glass's own directions: across the
       // picture, up it, and out of it, all measured off the front facets in
@@ -834,6 +884,19 @@ export function setupScreens() {
      */
     click(prop, uv) {
       const page = painted.get(prop)?.plane.userData.page;
+      if (page?.calc) {
+        const target = padTarget(page, uv);
+        if (!target) return false;
+        if (target.id) {
+          page.hoverRow = null;
+          blit(page);
+          onChecklist(target.id);
+          return true;
+        }
+        if (target !== 'window') page.calc.press(target);
+        blit(page);
+        return true;
+      }
       if (!page?.app) return false;
       const id = page.app.hitTest(uv);
       if (!id) return false;
@@ -844,6 +907,16 @@ export function setupScreens() {
     /** The same, for the pointer resting on a row. Returns whether one is under it. */
     hover(prop, uv) {
       const page = painted.get(prop)?.plane.userData.page;
+      // Only calculator keys and checklist rows are clickable.
+      if (page?.calc) {
+        const target = uv ? padTarget(page, uv) : null;
+        const row = target?.id ? target : null;
+        if (row !== page.hoverRow) {
+          page.hoverRow = row;
+          blit(page);
+        }
+        return Boolean(target) && target !== 'window';
+      }
       if (!page?.app) return false;
       const id = uv ? page.app.hitTest(uv) : null;
       page.hoverUv = uv ? uv.clone() : null;
@@ -863,7 +936,7 @@ export function setupScreens() {
   // A themed page is drawn again in the other palette when the theme changes; the
   // windows repaint themselves.
   onThemeChange(() => {
-    for (const [prop, { section }] of [...painted]) if (section.themed) screens.paint(prop, section);
+    for (const [prop, { section }] of [...painted]) if (section.themed || section.paper) screens.paint(prop, section);
   });
 
   return screens;
@@ -923,8 +996,8 @@ function blit(page) {
 
   // Only when there is something below: a rail on a page that fits is furniture.
   if (span) {
-    // Below the header, where there is one.
-    const top = page.header ? view.width * HEADER_H : 0;
+    // Below the pad's chrome, where there is one.
+    const top = page.paper ? view.width * CHROME_H : 0;
     const track = view.height - top;
     const w = view.width * RAIL;
     const x = view.width - w * 3;
@@ -933,82 +1006,187 @@ function blit(page) {
 
     ctx.fillStyle = palette.rail ?? 'rgba(255, 255, 255, .06)';
     ctx.fillRect(x, top, w, track);
-    ctx.fillStyle = palette.accent;
+    ctx.fillStyle = palette.thumb ?? palette.accent;
     ctx.globalAlpha = 0.5;
     ctx.fillRect(x, y, w, height);
     ctx.globalAlpha = 1;
   }
-  if (page.header) drawHeader(ctx, view.width, page.header, palette);
-  if (page.toolbar === 'draw') drawToolbar(ctx, view.width, view.height, palette);
+  if (page.hoverRow) {
+    const { left, right, top, bottom } = page.hoverRow;
+    ctx.fillStyle = 'rgba(0, 122, 255, 0.08)';
+    ctx.beginPath();
+    ctx.roundRect(left, top - scroll, right - left, bottom - top, (bottom - top) * 0.22);
+    ctx.fill();
+  }
+  // Over the paper, under the chrome: the calculator floating in Slide Over.
+  if (page.calc) page.calc.draw(ctx, calcBox(page));
+  if (page.paper) drawChrome(ctx, view.width, palette);
   ctx.restore();
 
   page.texture.needsUpdate = true;
 }
 
 /**
- * The tool bar of a drawing app, along the bottom of the glass: a row of round buttons — undo, redo, erase, draw (lit), tools, fill, pen size, colour and
- * layers — each with its glyph and a small label. Painted over the page in `blit()`
- * rather than into it, so it holds still while the page scrolls under it.
+ * The pad's own chrome, as on an iPad open in Notes with a pen: the status bar and the
+ * note's tool row along the top. Painted over the page in `blit()` rather than into it,
+ * so it holds still while the paper scrolls under it. Fractions of the canvas width.
  */
-const TOOLBAR_H = 0.11;
-const TOOLS = [
-  { label: 'Undo', glyph: 'undo' },
-  { label: 'Redo', glyph: 'redo' },
-  { label: 'Erase', glyph: 'erase' },
-  { label: 'Draw', glyph: 'draw', lit: true },
-  { label: 'Tools', glyph: 'tools' },
-  { label: 'Fill', glyph: 'fill' },
-  { label: '0.8 mm', glyph: 'size' },
-  { label: 'Color', glyph: 'color' },
-  { label: 'Layers', glyph: 'layers' },
-];
+const STATUS_H = 0.032;
+const TOOLROW_H = 0.058;
+const CHROME_H = STATUS_H + TOOLROW_H;
 
-function drawToolbar(ctx, W, H, palette = DEFAULT_PALETTE) {
-  const h = W * TOOLBAR_H;
-  const top = H - h;
-
-  // No band behind the buttons: they sit straight on the page.
+function drawChrome(ctx, W, palette) {
+  const h = W * CHROME_H;
+  const hair = Math.max(1, W * 0.0012);
   ctx.save();
+  ctx.fillStyle = palette.ground;
+  ctx.fillRect(0, 0, W, h);
+  ctx.fillStyle = palette.hairline;
+  ctx.fillRect(0, h - hair, W, hair);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 
-  const n = TOOLS.length;
-  const d = h * 0.6;
-  const gap = Math.min(d * 0.35, (W - n * d) / (n + 1));
-  const rowW = n * d + (n - 1) * gap;
-  let x = (W - rowW) / 2;
-  const cy = top + h * 0.4;
-  const labelSize = h * 0.11;
+  // The status bar: time and date on the left, Wi-Fi and a full battery on the right.
+  const edge = W * 0.035;
+  const sy = W * STATUS_H * 0.6;
+  const s = W * 0.016;
+  ctx.fillStyle = palette.status;
+  ctx.strokeStyle = palette.status;
+  ctx.textBaseline = 'middle';
+  ctx.font = `600 ${s}px ${FONT}`;
+  const time = clockText();
+  ctx.fillText(time, edge, sy);
+  ctx.font = `500 ${s}px ${FONT}`;
+  ctx.fillText(today(), edge + ctx.measureText(time).width + s * 0.9, sy);
+  const bw = s * 1.6;
+  const bh = s * 0.8;
+  const bx = W - edge - bw;
+  ctx.lineWidth = s * 0.08;
+  ctx.beginPath();
+  ctx.roundRect(bx, sy - bh / 2, bw - s * 0.15, bh, bh * 0.25);
+  ctx.stroke();
+  ctx.fillRect(bx + s * 0.14, sy - bh / 2 + s * 0.14, bw - s * 0.43, bh - s * 0.28);
+  ctx.fillRect(bx + bw - s * 0.1, sy - bh * 0.2, s * 0.1, bh * 0.4);
+  ctx.textAlign = 'right';
+  ctx.fillText('100%', bx - s * 0.4, sy);
+  ctx.textAlign = 'left';
+  ctx.lineWidth = s * 0.16;
+  wifi(ctx, bx - s * 0.4 - ctx.measureText('100%').width - s * 1.1, sy + s * 0.35, s * 0.75);
 
-  for (const tool of TOOLS) {
-    const cx = x + d / 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, d / 2, 0, Math.PI * 2);
-    ctx.fillStyle = tool.lit ? palette.lit ?? '#2f7cf6' : palette.control ?? '#2a2d34';
-    ctx.fill();
-
-    // White on the lit button in either theme.
-    const ink = tool.lit ? '#f2f4f8' : palette.glyph ?? '#f2f4f8';
-    ctx.strokeStyle = ink;
-    ctx.fillStyle = ink;
-    ctx.lineWidth = d * 0.06;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    glyph(ctx, tool.glyph, cx, cy, d * 0.24);
-
-    ctx.font = `500 ${labelSize}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = tool.lit ? (palette === DEFAULT_PALETTE ? '#cfe1ff' : palette.accent) : palette.dim;
-    ctx.fillText(tool.label, cx, cy + d / 2 + labelSize * 1.1);
-    ctx.textAlign = 'left';
-
-    x += d + gap;
+  // The note's tool row: navigation on the left, the pens in the middle, undo, redo and
+  // "…" on the right.
+  const cy = W * (STATUS_H + TOOLROW_H * 0.5);
+  const r = W * TOOLROW_H * 0.2;
+  ctx.lineWidth = r * 0.16;
+  ctx.strokeStyle = palette.tint;
+  ctx.fillStyle = palette.tint;
+  let x = edge + r;
+  for (const kind of ['back', 'grid', 'add', 'share', 'compose']) {
+    glyph(ctx, kind, x, cy, r);
+    x += r * 3.2;
+  }
+  let px = W / 2 - r * 4.5;
+  for (const [color, lit] of [['#1d4f91', true], ['#2f9e5a'], ['#e0a82e'], ['#8e8e93']]) {
+    pen(ctx, px, cy, r, color, lit, palette);
+    px += r * 2.4;
+  }
+  ctx.strokeStyle = palette.chromeDim;
+  ctx.lineWidth = r * 0.16;
+  glyph(ctx, 'erase', px + r * 0.4, cy, r * 0.9);
+  let rx = W - edge - r;
+  for (const kind of ['more', 'redo', 'undo']) {
+    ctx.strokeStyle = kind === 'redo' ? palette.chromeDim : palette.tint;
+    ctx.fillStyle = palette.tint;
+    glyph(ctx, kind, rx, cy, r);
+    rx -= r * 3;
   }
   ctx.restore();
 }
 
-/** One tool bar icon, drawn with strokes inside a box `r` either side of (cx, cy). */
+/** The time as the status bar shows it, "1:15" — as of the last paint. */
+function clockText(now = new Date()) {
+  return `${now.getHours() % 12 || 12}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Today, as the status bar writes it. */
+function today() {
+  return new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric' });
+}
+
+/** The Wi-Fi fan: a wedge and two arcs, rising from (cx, y). */
+function wifi(ctx, cx, y, s) {
+  const from = -Math.PI * 0.75;
+  const to = -Math.PI * 0.25;
+  ctx.beginPath();
+  ctx.moveTo(cx, y);
+  ctx.arc(cx, y, s * 0.35, from, to);
+  ctx.closePath();
+  ctx.fill();
+  for (const k of [0.65, 0.95]) {
+    ctx.beginPath();
+    ctx.arc(cx, y, s * k, from, to);
+    ctx.stroke();
+  }
+}
+
+/** A pen in the tray: a white barrel with its colour band, the lit one raised. */
+function pen(ctx, x, cy, r, color, lit, palette) {
+  const y = cy + (lit ? -r * 0.25 : r * 0.1);
+  const w = r * 0.75;
+  ctx.fillStyle = palette.barrel;
+  ctx.strokeStyle = palette.hairline;
+  ctx.lineWidth = r * 0.08;
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y + r * 1.3);
+  ctx.lineTo(x - w / 2, y - r * 0.3);
+  ctx.lineTo(x, y - r * 1.1);
+  ctx.lineTo(x + w / 2, y - r * 0.3);
+  ctx.lineTo(x + w / 2, y + r * 1.3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fillRect(x - w / 2, y + r * 0.1, w, r * 0.35);
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.18, y - r * 0.75);
+  ctx.lineTo(x, y - r * 1.1);
+  ctx.lineTo(x + w * 0.18, y - r * 0.75);
+  ctx.fill();
+}
+
+/** One tool row icon, drawn with strokes inside a box `r` either side of (cx, cy). */
 function glyph(ctx, kind, cx, cy, r) {
   ctx.beginPath();
   switch (kind) {
+    case 'back':
+      ctx.moveTo(cx + r * 0.3, cy - r * 0.8);
+      ctx.lineTo(cx - r * 0.5, cy);
+      ctx.lineTo(cx + r * 0.3, cy + r * 0.8);
+      ctx.stroke();
+      break;
+    case 'grid':
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        ctx.rect(cx + dx * r * 0.5 - r * 0.35, cy + dy * r * 0.5 - r * 0.35, r * 0.7, r * 0.7);
+      }
+      ctx.stroke();
+      break;
+    case 'add':
+      ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+      ctx.moveTo(cx - r * 0.45, cy);
+      ctx.lineTo(cx + r * 0.45, cy);
+      ctx.moveTo(cx, cy - r * 0.45);
+      ctx.lineTo(cx, cy + r * 0.45);
+      ctx.stroke();
+      break;
+    case 'compose':
+      ctx.moveTo(cx + r * 0.1, cy - r * 0.8);
+      ctx.lineTo(cx - r * 0.8, cy - r * 0.8);
+      ctx.lineTo(cx - r * 0.8, cy + r * 0.8);
+      ctx.lineTo(cx + r * 0.8, cy + r * 0.8);
+      ctx.lineTo(cx + r * 0.8, cy - r * 0.1);
+      ctx.moveTo(cx - r * 0.2, cy + r * 0.2);
+      ctx.lineTo(cx + r * 0.9, cy - r * 0.9);
+      ctx.stroke();
+      break;
     case 'undo':
     case 'redo': {
       // One drawing, mirrored for redo.
@@ -1035,54 +1213,6 @@ function glyph(ctx, kind, cx, cy, r) {
       ctx.stroke();
       ctx.restore();
       break;
-    case 'draw':
-      ctx.moveTo(cx - r * 0.6, cy + r * 0.7);
-      ctx.lineTo(cx + r * 0.6, cy - r * 0.7);
-      ctx.stroke();
-      break;
-    case 'tools':
-      ctx.roundRect(cx - r * 0.85, cy - r * 0.35, r * 1.2, r * 1.2, r * 0.15);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + r * 0.35, cy - r * 0.3, r * 0.5, 0, Math.PI * 2);
-      ctx.stroke();
-      break;
-    case 'fill':
-      ctx.moveTo(cx - r * 0.7, cy + r * 0.1);
-      ctx.lineTo(cx - r * 0.1, cy - r * 0.6);
-      ctx.lineTo(cx + r * 0.5, cy);
-      ctx.lineTo(cx - r * 0.1, cy + r * 0.7);
-      ctx.closePath();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(cx + r * 0.75, cy + r * 0.55, r * 0.18, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    case 'size':
-      for (const [dy, w] of [[-0.45, 0.04], [0, 0.08], [0.45, 0.14]]) {
-        ctx.beginPath();
-        ctx.lineWidth = r * w * 2;
-        ctx.moveTo(cx - r * 0.8, cy + r * dy);
-        ctx.lineTo(cx + r * 0.8, cy + r * dy);
-        ctx.stroke();
-      }
-      break;
-    case 'color':
-      ctx.arc(cx, cy, r * 0.75, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      break;
-    case 'layers':
-      for (const dy of [-0.35, 0, 0.35]) {
-        ctx.beginPath();
-        ctx.moveTo(cx - r * 0.85, cy + r * dy);
-        ctx.lineTo(cx, cy + r * (dy - 0.45));
-        ctx.lineTo(cx + r * 0.85, cy + r * dy);
-        ctx.lineTo(cx, cy + r * (dy + 0.45));
-        ctx.closePath();
-        ctx.stroke();
-      }
-      break;
     case 'share':
       // A tray open at the top, an arrow rising out of it.
       ctx.moveTo(cx - r * 0.35, cy - r * 0.25);
@@ -1099,73 +1229,39 @@ function glyph(ctx, kind, cx, cy, r) {
       ctx.stroke();
       break;
     case 'more':
-      for (const dx of [-0.6, 0, 0.6]) {
+      ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
+      ctx.stroke();
+      for (const dx of [-0.42, 0, 0.42]) {
         ctx.beginPath();
-        ctx.arc(cx + r * dx, cy, r * 0.13, 0, Math.PI * 2);
+        ctx.arc(cx + r * dx, cy, r * 0.11, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
   }
 }
 
-/**
- * The drawing app's header along the top of the glass: a way back to "Notes" on the
- * left, the document's name in the middle, share and "…" on the right. A band in the
- * page's own ground with a hairline under it, painted over the page in `blit()` like
- * the tool bar, so the copy scrolls in under it and it holds still.
- */
-const HEADER_H = 0.075;
+/** Where the calculator's window floats on `page`'s glass: the bottom-right corner. */
+function calcBox(page) {
+  const { width: W, height: H } = page.view;
+  const w = W * 0.26;
+  const x = W - w - W * 0.04;
+  const { h } = page.calc.layout(x, 0, w);
+  const bottom = H - W * 0.04;
+  return page.calc.layout(x, Math.max(W * CHROME_H + W * 0.02, bottom - h), w);
+}
 
-function drawHeader(ctx, W, title, palette = DEFAULT_PALETTE) {
-  const h = W * HEADER_H;
-  ctx.save();
-  ctx.fillStyle = palette.ground;
-  ctx.fillRect(0, 0, W, h);
-  ctx.fillStyle = palette.line;
-  ctx.fillRect(0, h - Math.max(1, W * 0.0015), W, Math.max(1, W * 0.0015));
-
-  const cy = h * 0.55;
-  const size = h * 0.3;
-  const edge = W * 0.06;
-
-  // Back: a chevron and the app's name, in the accent.
-  ctx.strokeStyle = palette.accent;
-  ctx.fillStyle = palette.accent;
-  ctx.lineWidth = size * 0.14;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(edge + size * 0.35, cy - size * 0.5);
-  ctx.lineTo(edge, cy);
-  ctx.lineTo(edge + size * 0.35, cy + size * 0.5);
-  ctx.stroke();
-  ctx.font = `500 ${size}px ${FONT}`;
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Notes', edge + size * 0.7, cy);
-
-  // The document's name, centred.
-  ctx.font = `600 ${size * 1.05}px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.fillStyle = palette.ink;
-  ctx.fillText(title, W / 2, cy);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // Share and "…", as small round buttons like the tool bar's.
-  const d = h * 0.56;
-  const ink = palette.glyph ?? '#f2f4f8';
-  ['more', 'share'].forEach((kind, i) => {
-    const bx = W - edge - d / 2 - i * d * 1.3;
-    ctx.beginPath();
-    ctx.arc(bx, cy, d / 2, 0, Math.PI * 2);
-    ctx.fillStyle = palette.control ?? '#2a2d34';
-    ctx.fill();
-    ctx.strokeStyle = ink;
-    ctx.fillStyle = ink;
-    ctx.lineWidth = d * 0.06;
-    glyph(ctx, kind, bx, cy, d * 0.24);
-  });
-  ctx.restore();
+function padTarget(page, uv) {
+  const x = uv.x * page.view.width;
+  const y = (1 - uv.y) * page.view.height;
+  if (y < page.view.width * CHROME_H) return null;
+  const box = calcBox(page);
+  if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
+    return page.calc.keyAt(x, y, box) ?? 'window';
+  }
+  const rowY = y + page.scroll;
+  return page.full.rows?.find(row =>
+    x >= row.left && x <= row.right && rowY >= row.top && rowY < row.bottom
+  );
 }
 
 /** Frees one painted plane and everything it owns. */
@@ -1184,12 +1280,10 @@ function placeOnPlane(mesh, page, rect, lift) {
   );
 }
 
-/** A unit quad hung on a screen's plane: never picked, drawn into the ink as the plane is. */
+/** A unit quad hung on a screen's plane: never picked. */
 function screenQuad(plane, material) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
   mesh.raycast = () => {};
-  mesh.userData.hidesInk = true;
-  mesh.layers.enable(SKETCH_LAYER);
   mesh.visible = false;
   plane.add(mesh);
   return mesh;
@@ -1341,10 +1435,49 @@ function draw(section, W) {
 
   ctx.fillStyle = palette.ground;
   ctx.fillRect(0, 0, W, height);
+  // Paper's rules, into the page so they scroll with the writing on them.
+  const rules = rulingOf(section, W);
+  if (rules) {
+    ctx.fillStyle = palette.rule;
+    const hair = Math.max(1, W * 0.0012);
+    for (let y = rules.top + rules.pitch * RULE_AT; y < height; y += rules.pitch) ctx.fillRect(0, y, W, hair);
+  }
   ctx.textBaseline = 'top';
   withLook({ palette }, () => flow(ctx, section, W, true));
 
   return canvas;
+}
+
+/** Type is sized off `u` — see `flow()`. */
+function unitOf(section, W) {
+  return W * (section.screenScale ?? 1) * (NARROW.matches ? section.narrowType ?? NARROW_TYPE : 1);
+}
+
+/**
+ * The rules of a `paper` section: where the first writing row starts (under the pad's
+ * chrome) and the pitch between rows. Every line on the pad takes whole rows, so each
+ * sits on a rule — measure, paint and the rules themselves all read it from here.
+ */
+function rulingOf(section, W) {
+  if (!section.paper) return null;
+  const u = unitOf(section, W);
+  return { top: W * CHROME_H + u * SCALE.pad * 0.5, pitch: u * SCALE.lead_size * 1.5 };
+}
+
+/** How far down its row a rule runs, as a fraction of the pitch. */
+const RULE_AT = 0.8;
+
+/** The rows of the page being laid out, while it is a `paper` one. */
+let ruling = null;
+
+/** `y` moved down to the top of the next writing row. */
+function snap(y) {
+  return ruling.top + Math.ceil((y - ruling.top) / ruling.pitch - 1e-6) * ruling.pitch;
+}
+
+/** How far below its row's top text `size` high starts, for its baseline to sit on the rule. */
+function lift(size) {
+  return ruling.pitch * RULE_AT - size * 0.86;
 }
 
 /**
@@ -1356,24 +1489,36 @@ function flow(ctx, section, W, paint = false) {
   // asks for something smaller: the laptop's lid is a third of the portrait display's
   // height and is read from further back, so copy set for that one lands on it far too
   // large. `screenScale` in `content.js` is the dial.
-  const u =
-    W * (section.screenScale ?? 1) * (NARROW.matches ? section.narrowType ?? NARROW_TYPE : 1);
+  const u = unitOf(section, W);
   const pad = u * SCALE.pad;
 
   face = section.font ? `"${section.font}", ${FONT}` : FONT;
   leading = section.leading ?? 1;
-  const end = flowBody(ctx, section, W, u, pad, paint);
+  ruling = rulingOf(section, W);
+  const end = ruling ? paperBody(ctx, section, W, u, pad, paint) : flowBody(ctx, section, W, u, pad, paint);
   face = FONT;
   leading = 1;
-  // A drawing app's tool bar is laid over the bottom of the glass (`drawToolbar()`);
-  // the page runs on past it by its height and a little air, or its last lines could
-  // never scroll clear of the bar.
-  return section.toolbar ? end + W * TOOLBAR_H + pad : end;
+  ruling = null;
+  return end;
+}
+
+/**
+ * A `paper` section: the title written on the first row and the blocks under it, each
+ * line on its rule. No eyebrow — the pad's own chrome already says where it is.
+ */
+function paperBody(ctx, section, W, u, pad, paint) {
+  const size = ruling.pitch * 0.92;
+  ctx.font = `600 ${size}px ${face}`;
+  if (paint) {
+    ctx.fillStyle = P.ink;
+    ctx.fillText(section.title, pad, ruling.top + lift(size));
+  }
+  const y = blocks(ctx, section.blocks, pad, ruling.top + ruling.pitch, W, u, paint);
+  return y + ruling.pitch;
 }
 
 function flowBody(ctx, section, W, u, pad, paint) {
-  // Under an app's header (`drawHeader()`), the copy starts below it.
-  let y = pad * 1.1 * leading + (section.appBar ? W * HEADER_H : 0);
+  let y = pad * 1.1 * leading;
 
   ctx.font = `500 ${u * SCALE.eyebrow}px ${face}`;
   if (paint) {
@@ -1451,16 +1596,18 @@ function body(ctx, list, pad, top, W, u, paint, lead = false) {
  */
 function jots(ctx, items, pad, top, W, u, paint) {
   const size = u * SCALE.lead_size * 1.2;
-  const line = size * 1.22 * leading;
+  // On paper, one row a line, sat on its rule.
+  const line = ruling ? ruling.pitch : size * 1.22 * leading;
+  const drop = ruling ? lift(size) : 0;
   ctx.font = `500 ${size}px ${face}`;
 
-  let y = top;
+  let y = ruling ? snap(top) : top;
   for (const item of items) {
     const x = pad + item.indent * size * 0.9;
     const lean = item.slant * 0.012;
     if (paint) {
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(x, y + drop);
       ctx.rotate(lean);
       ctx.fillStyle = item.done ? P.faint : P.ink;
       ctx.fillText(item.text, 0, 0);
@@ -1469,7 +1616,8 @@ function jots(ctx, items, pad, top, W, u, paint) {
     }
     y += line;
   }
-  return y + line * 0.3;
+  // On paper the next block's label follows on the very next row.
+  return ruling ? y : y + line * 0.3;
 }
 
 /**
@@ -1479,44 +1627,74 @@ function jots(ctx, items, pad, top, W, u, paint) {
  * legible: they are the point.
  */
 function checklist(ctx, groups, pad, top, W, u, paint) {
-  const size = u * SCALE.lead_size * 1.15;
-  const line = size * 1.3 * leading;
+  const size = u * SCALE.lead_size * 1.03;
+  // On paper every line, turned ones included, takes one row and sits on its rule.
+  const line = ruling ? ruling.pitch : size * 1.3 * leading;
+  const turn = ruling ? line : line * 0.9;
+  const drop = (s) => (ruling ? lift(s) : 0);
   const box = size * 0.72;
   const gap = size * 0.5;
 
-  let y = top + line * 0.2;
+  let y = ruling ? snap(top) : top + line * 0.2;
+  if (paint) ctx.canvas.rows = [];
   groups.forEach((group, g) => {
     // A group with no label (a heading above names it) starts straight on its boxes.
-    const label = group.label ?? group.group;
+    // A `progress` group's items carry ids, ticked by what the visitor has seen
+    // (`seen.js`), and its label says how much of it that is.
+    let label = group.label ?? group.group;
+    if (group.progress) {
+      const seen = group.items.filter((item) => hasSeen(item.id)).length;
+      label = `${label}: ${Math.round((seen / group.items.length) * 100)}%`;
+    }
     if (label) {
       ctx.font = `500 ${size * 0.8}px ${face}`;
       if (paint) {
         ctx.fillStyle = P.accent;
-        ctx.fillText(label, pad, y);
+        ctx.fillText(label, pad, y + drop(size * 0.8));
       }
-      y += line * 0.85;
+      y += ruling ? line : line * 0.85;
     }
 
     ctx.font = `500 ${size}px ${face}`;
     const done = group.ticked ?? group.group === 'done';
     // Wrapped to the pad's width, the turned line hanging in under the first.
-    const width = W - pad * 2 - box - gap;
-    group.items.forEach((text, i) => {
+    const width = W - pad * 2 - box - gap - size * 1.3;
+    group.items.forEach((item, i) => {
+      const text = item.text ?? item;
+      const ticked = item.id ? hasSeen(item.id) : done;
       // A fixed seed per line, so the wobble holds still between paints.
       const seed = Math.sin((g + 1) * 7.3 + i * 3.1);
       const lines = wrap(ctx, text, width);
       if (paint) {
+        ctx.canvas.rows.push({
+          id: item.id, left: pad - gap, right: W - pad,
+          top: y, bottom: y + line + turn * (lines.length - 1),
+        });
         ctx.save();
-        ctx.translate(pad, y);
+        ctx.translate(pad, y + drop(size));
         ctx.rotate(seed * 0.01);
-        penBox(ctx, 0, size * 0.18, box, seed, done);
-        ctx.fillStyle = done ? P.dim : P.ink;
-        lines.forEach((part, k) => ctx.fillText(part, box + gap, line * k * 0.9));
+        penBox(ctx, 0, size * 0.18, box, seed, ticked);
+        ctx.fillStyle = ticked ? P.dim : P.ink;
+        lines.forEach((part, k) => ctx.fillText(part, box + gap, turn * k));
+        const end = ctx.measureText(lines.at(-1)).width;
+        // A small pen stroke beside the text. The whole row remains tappable.
+        ctx.translate(box + gap + end + size * 0.57, turn * (lines.length - 1) + size * 0.49);
+        ctx.scale(size * 1.38, size * 1.38);
+        ctx.strokeStyle = '#2675c5';
+        ctx.lineWidth = 0.055;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-0.17, 0.17);
+        ctx.lineTo(0.16, -0.16);
+        ctx.lineTo(-0.12, -0.16);
+        ctx.moveTo(0.16, -0.16);
+        ctx.lineTo(0.16, 0.12);
+        ctx.stroke();
         ctx.restore();
       }
-      y += line + line * 0.9 * (lines.length - 1);
+      y += line + turn * (lines.length - 1);
     });
-    y += line * 0.35;
+    y += ruling ? line : line * 0.35;
   });
   return y;
 }

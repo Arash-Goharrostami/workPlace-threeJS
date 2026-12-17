@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { SKETCH_LAYER } from './sketch.js';
-import { currentLook } from './look.js';
+import { onObjectClick } from './canvasClick.js';
 import { createParalivesMaterial } from './paralivesMaterial.js';
+import { markSeen } from './seen.js';
 
 /**
  * The open book on the desk's left (`Set_OpenBook_2`, see `booksSet.js`) as a car
@@ -90,19 +90,9 @@ const SEGMENTS = 48;
  */
 const CROWD = 1.6;
 
-/**
- * The sheets' part ids in the ink pass (`userData.sketchPart`): their own, well past
- * the few `sketchObject()` gives the book, so each page is outlined against the book
- * and the two meet in a line down the spine.
- */
-const SHEET_PART = 900;
-
 const TURN_S = 0.9;
 /** How far the free edge lags the spine mid-turn, in radians — the curl. */
 const CURL = 0.9;
-
-/** Same as `picking.js`: a press and release further apart than this is an orbit drag. */
-const CLICK_SLOP = 4;
 
 const ease = (t) => t * t * (3 - 2 * t);
 
@@ -262,13 +252,9 @@ export function setupMagazine({ camera, canvas, model }) {
   };
   const pages = SPREADS.map(({ left, right }) => ({ left: load(left), right: load(right), back: load(left, true) }));
 
-  // Printed paper in the sketch theme: flat and unlit, so a picture reads as printed
-  // rather than as a lit photograph lying on a drawing. In the Paralives look the page
-  // is paper lit with the room, as everything around it is.
+  // Paper lit with the room, as everything around it is.
   const paper = (map, side = THREE.FrontSide) => {
-    const material = currentLook() === 'sketch'
-      ? new THREE.MeshBasicMaterial({ map, side, toneMapped: false })
-      : createParalivesMaterial('paper', { map, side, color: 0xffffff });
+    const material = createParalivesMaterial('paper', { map, side, color: 0xffffff });
     material.userData.keepColor = true;
     return material;
   };
@@ -277,17 +263,6 @@ export function setupMagazine({ camera, canvas, model }) {
     m.receiveShadow = true;
     mesh.add(m);
     return m;
-  };
-  // Inked as parts of their own, folds only where sharp (the gutter, the curl): in the
-  // ink pass they now cover the book's page as they do on screen. Left out, they were
-  // drawn there set back a touch, as every unsketched prop is, and from a low angle that
-  // was more than their lift — the book's own page won, and the ink traced its edges
-  // across the pictures. The turning sheet's back is left out: the pass draws front
-  // faces only, and its face, which shares the geometry, already stands for it.
-  const ink = (m, part) => {
-    m.layers.enable(SKETCH_LAYER);
-    m.userData.sketchPart = part;
-    m.userData.sketchCreases = true;
   };
 
   // Columns crowded toward the spine (see `CROWD`): the left page's s runs in to it,
@@ -303,6 +278,9 @@ export function setupMagazine({ camera, canvas, model }) {
     return [x, heightAt(RIGHT, x) + LIFT + gutterLift(x - SPINE_X)];
   });
   const turnGeo = makeSheet();
+  // Hidden sheets still contribute to the camera bounds. Start on the right page,
+  // since the mesh origin is well outside the spread.
+  shapeSheet(turnGeo, turnShape(0, 1));
 
   let current = 0;
   const left = sheet(leftGeo, paper(pages[0].left));
@@ -310,9 +288,6 @@ export function setupMagazine({ camera, canvas, model }) {
   const turnFront = sheet(turnGeo, paper(pages[0].right));
   const turnBack = sheet(turnGeo, paper(pages[1].back, THREE.BackSide));
   turnFront.visible = turnBack.visible = false;
-  ink(left, SHEET_PART);
-  ink(right, SHEET_PART + 1);
-  ink(turnFront, SHEET_PART + 2);
 
   const pageSound = makePageSound();
   let turning = false;
@@ -321,6 +296,7 @@ export function setupMagazine({ camera, canvas, model }) {
   const turn = () => {
     if (turning) return;
     turning = true;
+    markSeen('magazine');
     const d = dir;
     const next = current + d;
     // The turning sheet's face is always a right page and its back a left one: going
@@ -356,29 +332,7 @@ export function setupMagazine({ camera, canvas, model }) {
     requestAnimationFrame(frame);
   };
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  const hits = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObject(book, true).length > 0;
-  };
-
-  let pressed = null;
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-    if (hits(event)) turn();
-  });
+  onObjectClick(canvas, camera, [book], turn);
 
   return turn;
 }

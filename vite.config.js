@@ -9,22 +9,9 @@ const buildDate = new Date().toLocaleDateString('en-GB', { day: 'numeric', month
 
 // The theme's colours (`src/palette.js`) written into each page's `<!-- palette -->`
 // as CSS custom properties, so the chrome has them before its first paint.
-//
-// The look (`src/look.js`) is written into `<!-- look -->` as `<html data-look>` for the
-// same reason: the chrome's Paralives rules are scoped to it, and set from the module it
-// arrived only after the sketch chrome had painted. It mirrors `startingLook()`: on the
-// dev server `?look=`, else the new look; a build is always the new look.
-const lookScript = (dev) =>
-  dev
-    ? `<script>(function () { var look = new URLSearchParams(location.search).get('look'); document.documentElement.dataset.look = look === 'sketch' || look === 'paralives' ? look : 'paralives'; })();</script>`
-    : `<script>document.documentElement.dataset.look = 'paralives';</script>`;
-
 const palette = {
   name: 'palette',
-  transformIndexHtml: (html, ctx) =>
-    html
-      .replace('<!-- palette -->', `<style>${paletteCss()}</style>`)
-      .replace('<!-- look -->', lookScript(Boolean(ctx.server))),
+  transformIndexHtml: (html) => html.replace('<!-- palette -->', `<style>${paletteCss()}</style>`),
 };
 
 export default defineConfig({

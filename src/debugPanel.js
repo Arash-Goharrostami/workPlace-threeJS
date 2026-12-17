@@ -22,7 +22,7 @@ import { copyViaSelection } from './editor.js';
 const SHELL_GROUP = 'walls';
 const SHELL_KEEP = new Set(['floor']);
 const SHELL_PROPS = [
-  'window', 'Window_blind', 'Blind_brackets', 'Wall_outlet', 'Desk_corner_patch',
+  'window', 'Window_curtain', 'Wall_outlet', 'Desk_corner_patch',
 ];
 
 /** How often the cost readout under the FPS graph is rewritten, in ms. */

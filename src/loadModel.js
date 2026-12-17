@@ -9,13 +9,12 @@ import { extendBackWall } from './extendBackWall.js';
 import { applyWallMaterials } from './wallMaterials.js';
 import { dressSkirting } from './skirting.js';
 import { applyFloorMaterial } from './floorMaterial.js';
-import { sketchWindow, addRoomShadows, addShadowOverlay, castWallShadows } from './roomSketch.js';
-import { currentLook } from './look.js';
+import { sketchWindow, castWallShadows } from './roomSketch.js';
 import { clearProps } from './clearProps.js';
 import { addDeskAccessories } from './deskAccessories.js';
 import { addMacbook } from './macbook.js';
 import { addScreenbar } from './screenbar.js';
-import { addLampLight, aimLamp, shadeAtNight } from './lampLight.js';
+import { addLampLight, aimLamp } from './lampLight.js';
 import { addScreenbarCable } from './screenbarCable.js';
 import { addStickyNotes } from './stickyNotes.js';
 import { addProDisplay, addSideDisplay } from './proDisplay.js';
@@ -23,7 +22,8 @@ import { addHomePodMini } from './homePodMini.js';
 import { addHomePodCable } from './homePodCable.js';
 import { addPrinter } from './printer.js';
 import { addPaperTablet } from './paperTablet.js';
-import { addBooks } from './books.js';
+import { addInstruments, MODELS as INSTRUMENT_MODELS } from './instruments.js';
+import { addScrewdrivers, MODEL_URL as SCREWDRIVERS_URL } from './screwdrivers.js';
 import { addBooksSet } from './booksSet.js';
 import { addFigurines } from './figurines.js';
 import { addBlenderMug } from './blenderMug.js';
@@ -31,7 +31,7 @@ import { addFilamentSpools } from './filamentSpools.js';
 import { addPrinterCable } from './printerCable.js';
 import { addChargerCables } from './chargerCables.js';
 import { addDeskApple } from './deskApple.js';
-import { addBlind } from './blind.js';
+import { addCurtain } from './curtain.js';
 import { addGuitar } from './guitar.js';
 import { addCarpet } from './carpet.js';
 import { addMacProCable } from './macProCable.js';
@@ -51,7 +51,6 @@ import { addScreenbarRemote } from './screenbarRemote.js';
 import { addAirPodsMax } from './airpodsMax.js';
 import { addRubiksCube } from './rubiksCube.js';
 import { addChessSet, MODEL_URL as CHESS_SET_URL } from './chessSet.js';
-import { addCandle, MODEL_URL as CANDLE_URL } from './candle.js';
 import { addSolderingKit, MODEL_URL as SOLDERING_KIT_URL } from './solderingKit.js';
 import { addFloorSocket } from './floorSocket.js';
 import { applyHomeView } from './homeView.js';
@@ -69,7 +68,6 @@ import { MODEL_URL as SCREENBAR_URL } from './screenbar.js';
 import { MODEL_URL as STICKY_NOTES_URL } from './stickyNotes.js';
 import { MODEL_URL as PRINTER_MODEL_URL } from './printer.js';
 import { MODEL_URL as PAPER_TABLET_URL } from './paperTablet.js';
-import { MODEL_URL as BOOKS_URL } from './books.js';
 import { MODEL_URL as BOOKS_SET_URL } from './booksSet.js';
 import { FIGURES } from './figurines.js';
 import { MODEL_URL as MUG_URL } from './blenderMug.js';
@@ -87,9 +85,10 @@ import { MODEL_URL as WALL_FRAMES_URL } from './wallFrames.js';
 import { MODEL_URL as WALL_LAMP_URL } from './wallLamp.js';
 import { MODEL_URL as POWER_STRIP_URL } from './powerStrips.js';
 import { MODEL_URL as MAC_PRO_CABLE_URL } from './macProCable.js';
-import { MODEL_URL as BLIND_URL } from './blind.js';
+import { MODEL_URL as CURTAIN_URL } from './curtain.js';
 import { MODEL_URL as GUITAR_URL } from './guitar.js';
 import { addTelescope, MODEL_URL as TELESCOPE_URL } from './telescope.js';
+import { addFilmSet } from './filmSet.js';
 import { MODEL_URL as CARPET_URL } from './carpet.js';
 
 /**
@@ -118,12 +117,12 @@ const MODEL_URL = 'models/workplace.glb';
  */
 const PROP_MODELS = [
   DESK_URL, MACBOOK_URL, DISPLAY_URL, USB_CABLE_URL, SCREENBAR_URL, STICKY_NOTES_URL,
-  PRINTER_MODEL_URL, PAPER_TABLET_URL, BOOKS_URL, BOOKS_SET_URL,
+  PRINTER_MODEL_URL, PAPER_TABLET_URL, ...Object.values(INSTRUMENT_MODELS), SCREWDRIVERS_URL, BOOKS_SET_URL,
   ...FIGURES.map((figure) => figure.url), MUG_URL, MAINS_CABLE_URL,
   ...Object.values(APPLE_MODELS), SCREENBAR_REMOTE_URL, AIRPODS_URL, KEYBOARD_URL, TRACKPAD_URL,
   MOUSE_URL, MAC_PRO_URL, CABLE_HOLDER_URL, FLOOR_SOCKET_URL, WALL_OUTLET_URL, WALL_FRAMES_URL,
-  WALL_LAMP_URL, POWER_STRIP_URL, MAC_PRO_CABLE_URL, BLIND_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
-  CANDLE_URL, SOLDERING_KIT_URL,
+  WALL_LAMP_URL, POWER_STRIP_URL, MAC_PRO_CABLE_URL, CURTAIN_URL, GUITAR_URL, CARPET_URL, CHESS_SET_URL,
+  SOLDERING_KIT_URL,
 ];
 
 /**
@@ -156,7 +155,8 @@ const OBJECTS = [
   'sticky notes',
   'printer',
   'paper tablet',
-  'books',
+  'instruments',
+  'screwdrivers',
   'book set',
   'figurines',
   'mug',
@@ -168,7 +168,6 @@ const OBJECTS = [
   'airpods max',
   'rubiks cube',
   'chess set',
-  'candle',
   'soldering kit',
   'peripherals',
   'mouse',
@@ -183,7 +182,7 @@ const OBJECTS = [
   'mac pro cable',
   'usb-c cable',
   'display cables',
-  'blind',
+  'curtain',
   'guitar',
   'carpet',
 ];
@@ -271,16 +270,10 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         applyFloorMaterial(model);
         // The window wall's skirting overshoots the wall at both ends; trim it to fit.
         dressSkirting(model, backWall ?? undefined);
-        // The window and the skirting filed under it, drawn like the walls; then, in
-        // the sketch look only, the props' shadows laid over the painted floor and
-        // walls — the Paralives look's surfaces catch real shadows (`look.js`), and its
-        // sun comes in from the window's side.
-        const win = sketchWindow(model);
-        if (currentLook() === 'sketch') addRoomShadows(model);
-        else {
-          castWallShadows(model);
-          if (win) environment.lightFrom(new THREE.Box3().setFromObject(win).getCenter(new THREE.Vector3()));
-        }
+        // The window and the skirting filed under it, styled like the walls; the walls
+        // cast shadows.
+        sketchWindow(model);
+        castWallShadows(model);
         // The room now catches its own shadows; the stand-in ground would only show those outside it.
         environment.hideGround();
 
@@ -321,8 +314,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           if (bar) {
             try {
               addLampLight(model, bar, swap?.box, environment);
-              // The desk's own surfaces catch the lamp's shadows (see `shadeAtNight()`).
-              if (swap?.desk) shadeAtNight(swap.desk);
             } catch (error) {
               console.warn('[lamp light] failed:', error);
             }
@@ -346,12 +337,17 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
             console.warn('[paper tablet] failed to load:', error);
           }));
 
-          // Three loose books past the tablet, each at an authored spot of its own.
-          await place('books', addBooks(model).catch((error) => {
-            console.warn('[books] failed to load:', error);
+          // The oscilloscope, multimeter and receiver on the right, each at an authored spot.
+          await place('instruments', addInstruments(model).catch((error) => {
+            console.warn('[instruments] failed to load:', error);
           }));
 
-          // Six more on the left of the desk, four closed and two open, each a prop of its own.
+          // The screwdriver set beside them, one screwdriver laid out of its case.
+          await place('screwdrivers', addScrewdrivers(model).catch((error) => {
+            console.warn('[screwdrivers] failed to load:', error);
+          }));
+
+          // The open book on the left of the desk, dressed as the car magazine.
           await place('book set', addBooksSet(model).catch((error) => {
             console.warn('[book set] failed to load:', error);
           }));
@@ -398,10 +394,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           // The chess set beside it, pieces in their opening ranks, at an authored spot.
           await place('chess set', addChessSet(model).catch((error) => {
             console.warn('[chess set] failed to load:', error);
-          }));
-          // A candle beside the board, lit at night so the board can be seen.
-          await place('candle', addCandle(model).catch((error) => {
-            console.warn('[candle] failed to load:', error);
           }));
           // A soldering kit on its mat, at an authored spot of its own.
           await place('soldering kit', addSolderingKit(model).catch((error) => {
@@ -487,8 +479,8 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         }
 
         // Depends on the window alone, so it runs whether or not the desk swap landed.
-        await place('blind', addBlind(model).catch((error) => {
-          console.warn('[blind] failed to load:', error);
+        await place('curtain', addCurtain(model).catch((error) => {
+          console.warn('[curtain] failed to load:', error);
         }));
 
         if (swap) {
@@ -509,9 +501,6 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
           console.warn('[carpet] failed to load:', error);
           return null;
         }));
-        // The rug is flat paint, which shows no shadow: it gets the room's own overlay.
-        if (carpet && currentLook() === 'sketch') addShadowOverlay(carpet);
-
         darkenScene(model);
 
         // The props nothing touches once placed go from one draw call per part to one
@@ -525,6 +514,14 @@ export function loadModel({ scene, camera, controls, environment, ui }) {
         const box = new THREE.Box3().setFromObject(model);
         environment.fitToBounds(box);
         frameCamera(box, camera, controls);
+
+        // The set behind the room: measured after the fit, and hung beside the room
+        // rather than in it, so neither the framing nor the room's centre counts it.
+        try {
+          addFilmSet(model);
+        } catch (error) {
+          console.warn('[film set] failed:', error);
+        }
 
         // The room is in; the bar closes on the sounds, if they are still coming.
         tally.model = [tally.model[1], tally.model[1]];

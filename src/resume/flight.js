@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { setupIdleOrbit } from './idleOrbit.js';
-import { currentLook } from '../look.js';
 
 /**
  * The camera's travel between the room overview and a prop.
@@ -29,17 +28,14 @@ const smootherstep = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 const SETTLE = 0.75;
 
 /**
- * The flights' ease. The sketch look's stops dead on its mark; the Paralives look's
- * (`look.js`) starts as softly, then runs a touch past the mark and settles back onto it,
- * as a hand-held camera does — a back-out curve laid over the smootherstep, still 0 and
- * exactly 1 at its ends.
+ * The flights' ease: it starts softly, then runs a touch past the mark and settles back
+ * onto it, as a hand-held camera does — a back-out curve laid over the smootherstep,
+ * still 0 and exactly 1 at its ends.
  */
-const ease = currentLook() === 'sketch'
-  ? smootherstep
-  : (t) => {
-    const u = smootherstep(t) - 1;
-    return 1 + (SETTLE + 1) * u * u * u + SETTLE * u * u;
-  };
+const ease = (t) => {
+  const u = smootherstep(t) - 1;
+  return 1 + (SETTLE + 1) * u * u * u + SETTLE * u * u;
+};
 
 /** How far the camera may swing left/right of an open prop's own viewing angle. */
 const OPEN_AZIMUTH = THREE.MathUtils.degToRad(50);
@@ -221,7 +217,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
    * (see `OVERHEAD`): the spherical coordinates of both ends about their targets, the
    * azimuth delta wrapped to the short way round.
    */
-  const startFlight = ({ camTo, tgtTo, voffTo, duration, inward = false }) => {
+  const startFlight = ({ camTo, tgtTo, voffTo, duration, inward = false, overshoot = true }) => {
     const camFrom = camera.position.clone();
     const tgtFrom = controls.target.clone();
     const from = new THREE.Spherical().setFromVector3(camFrom.clone().sub(tgtFrom));
@@ -232,6 +228,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
     flight = {
       camFrom, tgtFrom, camTo, tgtTo,
       voffFrom: voff, voffTo,
+      curve: overshoot ? ease : smootherstep,
       start: performance.now(),
       duration,
       arc,
@@ -246,7 +243,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
    * own axis and the *lens* shifts instead, so the prop lands in the free half
    * without the framing going oblique.
    */
-  const to = (anchor, panelWidth = 0, { inward = false } = {}) => {
+  const to = (anchor, panelWidth = 0, { inward = false, overshoot = true } = {}) => {
     const target = anchor ?? overview;
     const camTo = target.cam.clone();
     const tgtTo = target.tgt.clone();
@@ -261,7 +258,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
       camTo.sub(tgtTo).multiplyScalar(pullback).add(tgtTo);
     }
 
-    startFlight({ camTo, tgtTo, voffTo, duration: anchor ? FLIGHT_MS : RETURN_MS, inward });
+    startFlight({ camTo, tgtTo, voffTo, duration: anchor ? FLIGHT_MS : RETURN_MS, inward, overshoot });
     open = anchor ?? null;
     openDist = anchor ? camTo.distanceTo(tgtTo) : 0;
     wideView = false;
@@ -275,17 +272,30 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
    * room loaded at, and the no-open orbit band is centred on its heading. The lens stays
    * centred, so it is a place to orbit from, not a prop to read.
    */
-  const fly = (cam, tgt, view) => {
+  const setOverview = (cam, tgt, view) => {
     overview = { cam: cam.clone(), tgt: tgt.clone(), view };
     overviewAzimuth = Math.atan2(cam.x - tgt.x, cam.z - tgt.z);
     // The overview is as far out as the wheel goes from now on: the wide shot is
     // reached by a click, not by zooming out to it.
     dolly.max = cam.distanceTo(tgt);
+  };
+  const fly = (cam, tgt, view) => {
+    setOverview(cam, tgt, view);
     wideView = false;
     startFlight({ camTo: cam.clone(), tgtTo: tgt.clone(), voffTo: 0, duration: FLIGHT_MS });
     open = null;
     openDist = 0;
     idleOrbit.poke();
+  };
+
+  /**
+   * Moves the overview to `cam`/`tgt` — the desk framed again for a screen turned to
+   * another shape — and flies there if the room is what is on show; with a prop open or
+   * the wide shot up, "back" lands on it later instead.
+   */
+  const reframe = (cam, tgt) => {
+    if (!open && !wideView) fly(cam, tgt, overview.view);
+    else setOverview(cam, tgt, overview.view);
   };
 
   /** Back up to the wide shot, with nothing open; the overview stays where it is. */
@@ -323,7 +333,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
 
     if (flight) {
       const t = Math.min(1, (performance.now() - flight.start) / flight.duration);
-      const e = ease(t);
+      const e = flight.curve(t);
       controls.target.lerpVectors(flight.tgtFrom, flight.tgtTo, e);
       if (flight.arc) {
         // Round, not through: the heading sweeps over the whole flight, while the
@@ -331,7 +341,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
         // end, so the swing happens out at the wide radius; a lift peaking midway
         // takes the pass over the wall's top as well.
         const { from, end, delta } = flight.arc;
-        const e2 = ease(THREE.MathUtils.clamp((t - ARC_HOLD) / (1 - ARC_HOLD), 0, 1));
+        const e2 = flight.curve(THREE.MathUtils.clamp((t - ARC_HOLD) / (1 - ARC_HOLD), 0, 1));
         const radius = from.radius + (end.radius - from.radius) * e2;
         const polar = from.phi + (end.phi - from.phi) * e2 - ARC_LIFT * Math.sin(Math.PI * t);
         camera.position
@@ -459,6 +469,7 @@ export function setupFlight({ camera, controls, canvas, idleMs, idleOrbitEnabled
     },
     to,
     fly,
+    reframe,
     toWide,
     update,
     applyOffset,

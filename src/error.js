@@ -32,7 +32,7 @@ cube.stalled.then(() => new Promise((resolve) => setTimeout(resolve, BEAT_MS))).
   const label = back.querySelector('span');
   // Measured at rest, card on, before anything is animated: `dropIn` animates the
   // width, so it has to be told what the pill ends up as.
-  back.classList.add('sketch');
+  back.classList.add('surface');
   const { width, height } = back.getBoundingClientRect();
   // The element's own opacity is what shows once the animation is cancelled at the
   // end, so it is set before the drop; while it plays, the keyframes win.

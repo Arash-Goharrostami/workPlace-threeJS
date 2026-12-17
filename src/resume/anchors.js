@@ -79,6 +79,16 @@ const ANCHORS = {
     dir: [0, 1, 0.02],
     lift: 0,
   },
+  magazine: {
+    prop: 'Set_OpenBook_2',
+    label: 'Magazine',
+    view: 'Detail — Magazine',
+    fit: 'flat',
+    landscape: true,
+    distance: 1.08,
+    dir: [0, 1, 0.02],
+    lift: 0,
+  },
   blog: {
     prop: 'iPad_Pro',
     label: 'Writing',
@@ -259,7 +269,7 @@ export function frameAnchor(object, spec, roomCenter, camera) {
       : spec.fit === 'face'
         ? boxFace(size)
         : spec.fit === 'flat'
-          ? flatFace(size)
+          ? flatFace(size, spec.landscape)
           : null;
   // A window drawn narrower than its screen on a phone is what is read there, so it is
   // what is fitted. It stands centred, so the centre holds.
@@ -349,10 +359,10 @@ function boxFace(size) {
  * is the footprint: the long ground axis runs up the viewport and the short one across
  * it, which is how a portrait page is read.
  */
-function flatFace(size) {
+function flatFace(size, landscape = false) {
   return {
-    width: Math.min(size.x, size.z),
-    height: Math.max(size.x, size.z),
+    width: landscape ? size.x : Math.min(size.x, size.z),
+    height: landscape ? size.z : Math.max(size.x, size.z),
     centre: null,
   };
 }

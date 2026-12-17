@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onObjectClick } from './canvasClick.js';
 
 /**
  * Click the Apple Pencil and it shifts a little on the desk, turned a touch — the way a
@@ -9,9 +10,6 @@ import * as THREE from 'three';
  * `REACH` and `TURN` of home. Each one also moves it at least `MIN_STEP` and `MIN_TURN`
  * from where it is, so a click always shows.
  */
-
-/** Same as `picking.js`: a press and release further apart than this is an orbit drag. */
-const CLICK_SLOP = 4;
 
 /** How far from home a nudge may put it, in world centimetres, either way on each axis. */
 const REACH = 0.4;
@@ -81,28 +79,5 @@ export function setupPencilNudge({ camera, canvas, pencil, onMoved }) {
     requestAnimationFrame(frame);
   };
 
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  const hits = (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1
-    );
-    raycaster.setFromCamera(pointer, camera);
-    return raycaster.intersectObject(pencil, true).length > 0;
-  };
-
-  let pressed = null;
-  canvas.addEventListener('pointerdown', (event) => {
-    pressed = { x: event.clientX, y: event.clientY };
-  });
-  canvas.addEventListener('pointerup', (event) => {
-    const from = pressed;
-    pressed = null;
-    if (!from) return;
-    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_SLOP) return;
-    if (!hits(event)) return;
-    nudge();
-  });
+  onObjectClick(canvas, camera, [pencil], nudge);
 }

@@ -9,8 +9,7 @@
     <!-- The same cube as the loading screen, fetched ahead of the script the same way. -->
     <link rel="preload" href="models/rubiksCube.glb" as="fetch" fetchpriority="high" crossorigin />
     <link rel="preload" href="draco/draco_decoder.wasm" as="fetch" fetchpriority="high" crossorigin />
-    <link rel="preload" href="fonts/caveat.woff2" as="font" type="font/woff2" crossorigin />
-    <!-- The Paralives look's rounded sans, which its chrome is set in. -->
+    <!-- The rounded sans the page is set in. -->
     <link rel="preload" href="fonts/nunito.woff2" as="font" type="font/woff2" crossorigin />
     <!-- The theme on <html> before the first paint, as index.html sets it. -->
     <script>
@@ -23,52 +22,49 @@
         document.documentElement.dataset.theme = theme;
       })();
     </script>
-    <!-- The look on <html> before the first paint (`src/look.js`), filled in by `vite.config.js`. -->
-    <!-- look -->
     <!-- The Paralives palette (`src/palette.js`), filled in by `vite.config.js`. -->
     <!-- palette -->
     <style>
       /* The tokens index.html sets, so the two pages read as one site: the room's paper,
-         the cards laid on it and the black ink they are drawn in. */
+         the cards laid on it, Nunito, and a cyan pill with black text that lifts and
+         squashes for the way back. The colours are the palette's `--p-*` properties,
+         written into `<!-- palette -->` above. */
       :root {
         color-scheme: light;
-        --bg: #ffffff;
-        --card: #ffffff;
-        --card-hover: #f1f2f4;
-        --pen: #0b0c0e;
-        --ink: #16181d;
-        --ink-dim: #2e3440;
-        --ink-faint: #4b5260;
-        --accent: #2f6fd6;
-        --ease: cubic-bezier(.22, 1, .36, 1);
+        --bg: var(--p-paper);
+        --card: var(--p-card);
+        --card-hover: var(--p-card-hover);
+        --pen: var(--p-accent);
+        --ink: var(--p-ink);
+        --ink-dim: var(--p-ink-dim);
+        --ink-faint: var(--p-ink-faint);
+        --accent: var(--p-accent-ink);
+        --ease: cubic-bezier(.34, 1.4, .64, 1);
+        --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .16), 0 1px 3px rgba(var(--p-shadow-rgb), .12);
+        --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .22), 0 2px 6px rgba(var(--p-shadow-rgb), .14);
+        --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .18);
       }
       html[data-theme="dark"] {
         color-scheme: dark;
-        --bg: #1f2226;
-        --card: #2a2d33;
-        --card-hover: #33373e;
-        --pen: #000000;
-        --ink: #e7e9ee;
-        --ink-dim: #c8ced8;
-        --ink-faint: #a6adba;
-        --accent: #6ea8fe;
+        --soft-shadow: 0 6px 18px rgba(var(--p-shadow-rgb), .5), 0 1px 3px rgba(var(--p-shadow-rgb), .4);
+        --lift-shadow: 0 12px 28px rgba(var(--p-shadow-rgb), .6), 0 2px 6px rgba(var(--p-shadow-rgb), .45);
+        --press-shadow: 0 2px 6px rgba(var(--p-shadow-rgb), .55);
       }
       @font-face {
-        font-family: "Caveat";
-        src: url("fonts/caveat.woff2") format("woff2");
-        font-display: block;
+        font-family: "Nunito";
+        src: url("fonts/nunito.woff2") format("woff2");
+        font-weight: 400 800;
+        font-display: swap;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: var(--bg); }
       body {
         display: grid; place-content: center; padding: 24px 20px;
-        /* The handwriting index.html is written in, a quarter up on a sans's sizes. */
-        font: 18px/1.5 "Caveat", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        /* Caveat's one thin weight, filled out with a hairline as on index.html. */
-        -webkit-text-stroke: .3px currentColor;
+        font: 15px/1.55 "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         color: var(--ink); text-align: center;
         -webkit-font-smoothing: antialiased;
       }
+      :focus-visible { outline: 3px solid rgba(var(--p-accent-rgb), .55); outline-offset: 2px; }
       a { color: var(--accent); }
 
       /* The cube, given up on: rises in like the loading screen's (`loadingCube.js` adds
@@ -89,43 +85,37 @@
       #copy.in > :nth-child(3) { transition-delay: .2s; }
 
       #eyebrow {
-        margin: 8px 0 10px; font-size: 18px; letter-spacing: .02em;
+        margin: 8px 0 10px; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
         color: var(--ink-dim);
       }
-      h1 { margin: 0 0 12px; font-size: clamp(28px, 5.5vw, 38px); font-weight: 600; }
-      #line { margin: 0 auto 26px; max-width: 42ch; color: var(--ink-dim); font-size: 19px; line-height: 1.6; }
+      h1 { margin: 0 0 12px; font-size: clamp(24px, 4.6vw, 32px); font-weight: 800; letter-spacing: -.01em; }
+      #line { margin: 0 auto 26px; max-width: 42ch; color: var(--ink-dim); font-size: 16px; line-height: 1.6; }
 
-      /* The pill the loading screen ends on — the same drawn card, and it arrives the
-         same way: a point that swells into a disc and is drawn out into the pill
-         (`dropIn` in `src/droplet.js`), which is why it starts unseen and nowrap. */
+      /* The pill the loading screen ends on, and it arrives the same way: a point that
+         swells into a disc and is drawn out into the pill (`dropIn` in `src/droplet.js`),
+         which is why it starts unseen and nowrap. */
       #back-slot { height: 46px; display: grid; place-content: center; }
       #back {
         display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
         padding: 14px 30px; border-radius: 999px;
-        font-size: 18px; letter-spacing: .02em; text-decoration: none;
-        color: var(--ink); opacity: 0;
-        transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+        font-size: 15px; font-weight: 800; letter-spacing: .02em; text-decoration: none;
+        color: var(--p-on-accent); background: var(--pen); opacity: 0;
+        transition: transform .22s var(--ease), box-shadow .22s ease, background .2s ease;
       }
-      #back.sketch:hover { background: var(--card-hover); transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--pen); }
-      #back.sketch:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--pen); }
-      /* A drawn card: flat paper, a black marker outline and a hard ink shadow. */
-      .sketch {
+      #back.surface:hover { background: var(--pen); transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+      #back.surface:active { transform: scale(.96); box-shadow: var(--press-shadow); }
+      /* A card: no outline, a soft shadow. */
+      .surface {
         position: relative; overflow: hidden;
         background: var(--card); color: var(--ink);
-        border: 2px solid var(--pen);
-        box-shadow: 3px 3px 0 var(--pen);
+        border: 0; box-shadow: var(--soft-shadow);
       }
 
       #code {
         margin: 28px 0 0; min-height: 1.2em; color: var(--ink-faint);
         font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em;
-        -webkit-text-stroke: 0;
       }
     </style>
-    <!-- The page in the Paralives look, every rule scoped to html[data-look="paralives"]: linked
-         here rather than imported from the script, so it blocks the first paint instead of
-         arriving after the sketch chrome has shown. -->
-    <link rel="stylesheet" href="/src/paralivesError.css" />
     <!-- With no script there is no cube and no arrival: everything is simply there. -->
     <noscript><style>#copy > *, #back { opacity: 1 !important; transform: none !important; }</style></noscript>
   </head>

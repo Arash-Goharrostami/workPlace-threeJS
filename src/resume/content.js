@@ -22,73 +22,135 @@ export const PROFILE = {
   email: 'arash.goharrostami@gmail.com',
 };
 
-/** The name the browser saves the CV under — the PDF is built from the sheet (`pdf.js`). */
+/** The name the browser saves the CV under; the file itself is `public/cv.pdf`. */
 export const CV_FILENAME = 'Arash-Goharrostami-CV.pdf';
 
 /**
- * The pool the pad's notes are drawn from — one line each, as they would be jotted.
- * The pad is about the room itself: what is in it and what it does.
+ * The CV sheet on the paper tablet (`portfolioPage.js`), word for word as `public/cv.pdf`
+ * has it. Its own copy, not drawn from `SECTIONS`: the CV is a short document of its
+ * own, and the screens keep their longer write-ups. Change one, change the PDF with it.
  */
-const JOTS = [
-  '40 models on one desk, most of them clickable',
-  'the guitar really plays: drag across the strings',
-  'Stockfish is told to play badly. it still wins',
-  'the loading cube solves itself as the room loads',
-  'every screen here is a canvas, drawn by hand',
-  'switch to dark: the lamp and the moon take over',
-];
-
-/** How many lines land on the pad, and how many of those are crossed off. */
-const JOT_COUNT = 3;
-const JOT_DONE = [1, 2];
+export const CV = {
+  headline: 'Full-Stack Engineer | TypeScript, Node.js, NestJS | Real-time & Backend Systems | Open to remote',
+  contact: [
+    'arash.goharrostami@gmail.com',
+    'linkedin.com/in/arash-goharrostami',
+    'github.com/arash-goharrostami',
+    'arash.goharrostami.ir',
+  ],
+  summary:
+    'Full-stack engineer with 7+ years of building software and a decade of hands-on Linux ' +
+    'and server work. I build the backend core of marketplaces and real-time products: a ' +
+    'booking engine for a villa rental marketplace, live tracking for thousands of school ' +
+    'buses and parents on one map, a tamper-proof shareholder voting system, and a search ' +
+    'overhaul that halved server resources. Day to day I work in TypeScript with NestJS and ' +
+    'Express on Node.js and Bun, MongoDB and PostgreSQL, Docker and Kubernetes, and React or ' +
+    'Next.js on the front end. Comfortable owning a product end to end as the sole developer.',
+  experience: [
+    {
+      role: 'Backend Engineer',
+      org: 'Jamooj',
+      date: 'Jan 2025 – Sep 2026',
+      about: 'Villa and short-stay rental marketplace',
+      points: [
+        'Built the booking core of the marketplace: availability calendars, seasonal pricing and the reservation state machine that governs every booking.',
+      ],
+    },
+    {
+      role: 'Senior Software Engineer, Full-stack & Mobile',
+      org: 'Senjed',
+      date: 'Jan 2024 – Dec 2024',
+      about: 'School transportation super app',
+      points: [
+        'Built live tracking that shows thousands of buses and parents on one shared map in real time.',
+        'Designed it for unreliable mobile networks, so bus positions stayed current even when connections dropped.',
+        'Worked across both the backend and the mobile app.',
+      ],
+    },
+    {
+      role: 'Software Engineer, Full-stack',
+      org: 'UniFars',
+      date: 'Mar 2023 – Oct 2023',
+      about: 'Marketplace platform',
+      points: [
+        'Introduced Docker, a caching layer and Elasticsearch-powered search, halving server resource usage while making the platform several times faster.',
+        'Designed MongoDB schemas, indexes and query patterns for fast search and filtering.',
+      ],
+    },
+    {
+      role: 'Software Engineer (Sole Developer)',
+      org: 'Choob Khavaran',
+      date: 'May 2022 – Jan 2023',
+      about: 'Shareholder and elections platform for a national trade guild',
+      points: [
+        'Built the platform end to end as the only developer, and delivered it to the guild.',
+        'Designed an election system that is exact and impossible to game: one vote per share, no double voting, and results anyone can audit.',
+      ],
+    },
+  ],
+  projects: [
+    { title: 'Chido', desc: 'A floor-plan app that answers "will it fit?": 2D and 3D views of a space, available in 11 languages.' },
+    { title: 'VourMaker', desc: 'Virtual walkthroughs so estate agents can show a buyer a villa without leaving the office.' },
+    { title: '3D portfolio (arash.goharrostami.ir)', desc: 'An interactive 3D CV in the browser: my real desk, modelled and rendered, where each object opens a section.' },
+    { title: 'Chess engine', desc: 'A chess engine in C++ with hot loops hand-rewritten in x86 Assembly and benchmarked.' },
+    { title: 'Home lab', desc: 'A DNS resolver written from the wire format up, serving every device on my home network, plus a self-hosted NAS.' },
+  ],
+  skills: [
+    { label: 'Backend', items: 'TypeScript, Node.js, NestJS, Express, Bun, Deno, REST APIs, real-time systems' },
+    { label: 'Data & Search', items: 'MongoDB (Mongoose), PostgreSQL, MySQL, Elasticsearch, caching' },
+    { label: 'Frontend', items: 'React, Next.js, Angular, JavaScript, HTML, CSS' },
+    { label: 'DevOps & Linux', items: 'Docker, Kubernetes, Nginx, Linux, Bash, Git' },
+    { label: '3D & Graphics', items: 'three.js, WebGL, GLSL, Blender, glTF / Draco, Vite' },
+    { label: 'Mobile & other', items: 'React Native, Swift / SwiftUI, Kotlin, Dart, C, C++, x86 Assembly, Python, Java, PHP (Laravel)' },
+  ],
+  education: 'Bachelor of Computer Engineering, 2021  |  English (professional), Persian (native)',
+};
 
 /**
- * The room on the pad, as boxes (`checklist` in `screen.js`): what there is to try
- * here and what it is built from (ticked by hand).
+ * The top of the pad: how the site works, one line each, as they would be jotted. Kept
+ * short — `jots` in `screen.js` sets each on one row and does not wrap.
+ */
+const GUIDE = [
+  'click anything on the desk: most of it does something',
+  'drag to look around, scroll to zoom',
+  'tap a row below to jump there',
+  'click off what you\'re reading, or Esc, to step back',
+];
+
+/**
+ * The site on the pad, as boxes (`checklist` in `screen.js`), each ticked once the
+ * visitor has seen it (`seen.js`), with the share seen in each group's label: the CV's
+ * own sections first, then the room's extras. An `id` is the section key `index.js`
+ * opens, or the name the prop's own module marks it by.
  */
 const CHECKLIST = [
-  { group: 'try', items: [
-    'play the guitar',
-    'a game of chess against Stockfish',
-    'turn the Rubik\'s cube',
-    'leaf through the magazine',
-    'music on the iPhone',
-    'read the CV on the tablet, download it as a PDF',
-    'light ↔ dark',
+  { group: 'main', progress: true, items: [
+    { id: 'about', text: 'the summary, in TextEdit on the tall display' },
+    { id: 'experience', text: 'experience & projects, in Notes on the big display' },
+    { id: 'skills', text: 'my stack, in Shortcuts on the MacBook' },
+    { id: 'resume', text: 'the CV on the paper tablet' },
+    { id: 'education', text: 'education & references on the wall frames' },
+    { id: 'contact', text: 'get in touch, on the iPhone' },
   ] },
-  { group: 'built', ticked: true, items: [
-    'three.js + Vite, no framework',
-    '40 GLB models, Draco-compressed by its own shrink pipeline (the desk 5.57 MB → 77 KB)',
-    'one stylised shader for every surface; the theme fades without a recompile',
-    'TextEdit, Notes and Shortcuts drawn on canvases, scrolling on their own layer',
-    'cables built procedurally',
-    'Stockfish in a Web Worker, fetched only when you play',
-    'shadow and resolution tiers by device',
-    'the CV page and its PDF from one source',
+  { group: 'secondary', progress: true, items: [
+    { id: 'chess', text: 'a game of chess against Stockfish' },
+    { id: 'story', text: 'the mural on the back wall' },
+    { id: 'guitar', text: 'play the guitar' },
+    { id: 'rubik', text: 'play with the Rubik\'s cube' },
+    { id: 'magazine', text: 'leaf through the magazine' },
+    { id: 'music', text: 'music on the iPhone' },
+    { id: 'theme', text: 'light ↔ dark' },
   ] },
 ];
 
 /**
- * A different page of notes each visit: the pool shuffled, the first few taken, and two
- * or three of them struck through. Decided once, here, when the module loads — the
- * page is measured and painted in separate passes, and both have to see the same lines.
+ * The guide as jotted lines, none struck through, each with a little hand of its own:
+ * how far it drifts in from the margin and how it leans. Decided once, here, when the
+ * module loads — the page is measured and painted in separate passes, and both have to
+ * see the same lines.
  */
 function jots() {
-  const pool = [...JOTS];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  const lines = pool.slice(0, JOT_COUNT).map((text) => ({ text, done: false }));
-  const done = JOT_DONE[0] + Math.floor(Math.random() * (JOT_DONE[1] - JOT_DONE[0] + 1));
-  const order = lines.map((_, i) => i).sort(() => Math.random() - 0.5);
-  for (const i of order.slice(0, done)) lines[i].done = true;
-  // A little hand in each line: how far it drifts in from the margin and how it leans.
-  for (const line of lines) {
-    line.indent = Math.random();
-    line.slant = Math.random() * 2 - 1;
-  }
-  return lines;
+  return GUIDE.map((text) => ({ text, done: false, indent: Math.random(), slant: Math.random() * 2 - 1 }));
 }
 
 export const SECTIONS = {
@@ -772,37 +834,42 @@ export const SECTIONS = {
     ],
   },
 
+  magazine: {
+    onProp: true,
+    propMode: 'magazine',
+    title: 'Magazine',
+    blocks: [],
+  },
+
   blog: {
     // Read off the iPad's own glass rather than the sidebar — see `screen.js`, whose
     // `slabFace` is what finds it: the model has no lit panel, so the tablet is read as
     // the flat slab it is.
     screen: true,
     // Handwritten — Caveat, from `public/fonts/`; `screen.js` loads it on first paint.
-    // A script face sets small for its size; at 1.2 it filled the glass, at 0.95 the
-    // longer notes fit more to a line and the page scrolls instead.
+    // A script face sets small for its size; at 1.2 it filled the glass, at 0.95 only
+    // half the notes showed; at 0.75 the pad reads as a page of notes.
     font: 'Caveat',
-    screenScale: 0.95,
+    screenScale: 0.75,
     // The same size on a phone: the pad is written at a size chosen to fill the glass,
     // and re-setting it larger there breaks the page. See `NARROW_TYPE` in `screen.js`.
     narrowType: 1,
-    // Lines closer together than the monitors' pages: a pad is written, not typeset.
-    leading: 0.72,
     screenInset: 0.012,
     // The glass has rounded corners; the page is clipped to them (fraction of its width).
     screenRadius: 0.05,
-    // A drawing app's tool bar along the bottom of the glass — see `drawToolbar()`.
-    toolbar: 'draw',
-    // And its header along the top, naming the document — see `drawHeader()`.
-    appBar: 'This room',
-    // Follows the theme, in the other Mac screens' light and dark (`SKETCH_PALETTES`).
-    themed: true,
+    // White ruled paper in a blue pen, under an iPad's status bar and Notes tool row, in
+    // either theme — see `PAPER` and `drawChrome()`.
+    paper: true,
+    // And Calculator in Slide Over on top of it, always on, which works — see
+    // `calculator.js`.
+    calculator: true,
     eyebrow: 'This room',
-    title: 'Notes on this room',
+    title: 'How this room works',
     blocks: [
-      // Things noticed about the room, jotted on the pad: a different handful each
-      // visit, a few of them crossed off. See `jots()` below.
+      // How to get about, jotted on the pad. See `GUIDE` and `jots()` above.
       { kind: 'jots', items: jots() },
-      // What to try here and what it is built from.
+      // The main parts, ticked as the visitor sees them. Repainted on each new one by
+      // `index.js` (`onSeen`).
       { kind: 'checklist', groups: CHECKLIST },
     ],
   },

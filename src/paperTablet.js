@@ -4,21 +4,19 @@ import { sketchObject, STYLE } from './sketch.js';
 import { drawPortfolioPage } from './resume/portfolioPage.js';
 import { TEXT_SCALE } from './quality.js';
 import { maxAnisotropy } from './textures.js';
-import { currentLook } from './look.js';
 import { createParalivesMaterial } from './paralivesMaterial.js';
 import { currentTheme, onThemeChange } from './theme.js';
 import { fade, FADE_MS } from './fade.js';
 
 /**
- * An e-ink paper tablet lying on the desk's right-hand side, between the Apple pieces
- * and the printer, showing the CV on one sheet of A4. Run `npm run convert Paper_Tablet` to
- * (re-)import the model.
+ * An e-ink paper tablet lying on the desk left of the display, showing the CV on one
+ * sheet of A4. Run `npm run convert Paper_Tablet` to (re-)import the model.
  *
  * The Sketchfab source is two meshes: the slab (`Material`, with normal and roughness
  * maps) and the page on it (`Material_002`, a 256×512 photograph of a sample IEEE paper).
  * The page is what this prop is for, so its map is thrown away at load time and replaced
- * with the sheet `resume/portfolioPage.js` draws — the same copy the screens and the
- * sidebar are built from, condensed to a page. That makes the material name
+ * with the sheet `resume/portfolioPage.js` draws — the CV's own copy (`CV` in
+ * `resume/content.js`), the text of the PDF the page downloads. That makes the material name
  * load-bearing: the shrink pass runs `dedup --materials false` for exactly this reason.
  *
  *     npm run shrink -- paperTablet --no-textures
@@ -65,8 +63,8 @@ const FRONT_LIGHT = 0.35;
  * desk and it stays where it is, and re-dressing it in edit mode is how it follows.
  */
 const TRANSFORM = {
-  position: [80.9, 85.5, -66.4],
-  rotation: [-90, -11, 0],
+  position: [-14.8, 85.5, -68.9],
+  rotation: [-90, 14, 0],
 };
 
 /** Loads the tablet, dresses its page and lays it where it was left on the desk. */
@@ -130,13 +128,9 @@ function pageMaterial() {
   texture.flipY = true;
   texture.anisotropy = maxAnisotropy();
 
-  // E-ink, not a lit screen: in the Paralives look the page is paper lit with the room,
-  // as the magazine's are.
-  const material = currentLook() === 'sketch'
-    ? new THREE.MeshBasicMaterial({ name: PAGE_MATERIAL, map: texture, toneMapped: false })
-    : createParalivesMaterial('paper', { name: PAGE_MATERIAL, map: texture, color: 0xffffff });
+  // E-ink, not a lit screen: the page is paper lit with the room, as the magazine's are.
+  const material = createParalivesMaterial('paper', { name: PAGE_MATERIAL, map: texture, color: 0xffffff });
   material.userData.keepColor = true;
-  material.userData.sketch = true;
   if (material.emissive) frontLight(material, texture);
   return material;
 }

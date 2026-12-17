@@ -69,10 +69,8 @@ function toneByMapEntry(entry) {
 }
 
 /**
- * The Paralives look (`docs/paralivesTheme.md`) put on a model: the counterpart of
- * `sketchObject()`, which calls this in its place outside the sketch look (`look.js`).
- * It takes the same arguments, so every loader already calling `sketchObject()` gets the
- * new look with no change of its own.
+ * The room's look (`docs/paralivesStyle.md`) put on a model. Every loader reaches it
+ * through `sketchObject()`, which takes the same arguments and hands them on.
  *
  * Each part is drawn with `createParalivesMaterial()`, lit by the room and shadowed,
  * with no ink. Which recipe (`materialRecipes.js`) comes from the object's `STYLE` entry:

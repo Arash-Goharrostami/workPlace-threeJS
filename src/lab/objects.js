@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { loadDisplay, turnPanelPortrait } from '../proDisplay.js';
 import { loadChessSet } from '../chessSet.js';
-import { loadCandle } from '../candle.js';
 import { loadSolderingKit } from '../solderingKit.js';
 import { loadTelescope } from '../telescope.js';
 import { buildIphone15Pro } from '../iphone15Pro.js';
@@ -14,7 +13,8 @@ import { loadAirPodsMax } from '../airpodsMax.js';
 import { loadScreenbar } from '../screenbar.js';
 import { loadIpad, loadPencil, loadWatch } from '../deskApple.js';
 import { addPaperTablet } from '../paperTablet.js';
-import { addBooks } from '../books.js';
+import { INSTRUMENTS, loadInstrument } from '../instruments.js';
+import { CASE as SCREWDRIVER_CASE } from '../screwdrivers.js';
 import { addBooksSet } from '../booksSet.js';
 import { addFilamentSpools } from '../filamentSpools.js';
 import { addFloorSocket } from '../floorSocket.js';
@@ -23,8 +23,8 @@ import { clearProps } from '../clearProps.js';
 import { applyWallMaterials } from '../wallMaterials.js';
 import { applyFloorMaterial } from '../floorMaterial.js';
 import { dressSkirting } from '../skirting.js';
-import { sketchWindow, addRoomShadows, castWallShadows } from '../roomSketch.js';
-import { addBlind } from '../blind.js';
+import { sketchWindow, castWallShadows } from '../roomSketch.js';
+import { addCurtain } from '../curtain.js';
 import { replaceDesks } from '../replaceDesks.js';
 import { addDeskAccessories } from '../deskAccessories.js';
 import { addDeskMat } from '../deskMat.js';
@@ -44,16 +44,14 @@ import { addStickyNotes } from '../stickyNotes.js';
 import { addCarpet } from '../carpet.js';
 import { buildHomePodMini } from '../homePodMini.js';
 import { buildRecipeBoard } from './recipeBoard.js';
-import { currentLook } from '../look.js';
 
 /**
  * What the lab (`lab.html`) can show, one at a time. Each entry builds its object under
  * `parent` the way the room does, minus the room: no riser to stand on, no hand-set
  * placement. The lab centres and frames whatever comes back.
  *
- * A prop that is being moved to the Paralives look (`docs/paralivesTheme.md`) gets its
- * entry here first, so its look is worked out on its own, beside the sketch look it
- * replaces ("Compare looks"), before it goes into the room.
+ * A new prop gets its entry here first, so its look is worked out on its own before it
+ * goes into the room.
  */
 export const OBJECTS = [
   {
@@ -74,11 +72,6 @@ export const OBJECTS = [
     id: 'chess',
     label: 'Chess set',
     load: (parent) => loadChessSet(parent),
-  },
-  {
-    id: 'candle',
-    label: 'Candle',
-    load: (parent) => loadCandle(parent),
   },
   {
     id: 'solderingKit',
@@ -175,12 +168,15 @@ export const OBJECTS = [
       await addPaperTablet(parent);
     },
   },
+  ...INSTRUMENTS.map((spec) => ({
+    id: spec.name,
+    label: spec.name.replace('_', ' '),
+    load: (parent) => loadInstrument(parent, spec),
+  })),
   {
-    id: 'books',
-    label: 'Books',
-    async load(parent) {
-      await addBooks(parent);
-    },
+    id: 'screwdrivers',
+    label: 'Screwdrivers',
+    load: (parent) => loadInstrument(parent, SCREWDRIVER_CASE),
   },
   {
     id: 'booksSet',
@@ -210,7 +206,7 @@ export const OBJECTS = [
     label: 'Room shell',
     async load(parent) {
       // The room as `loadModel.js` dresses it, minus the desk swap and the props: the
-      // walls, floor, window and blind.
+      // walls, floor, window and curtain.
       const room = (await loadGLB('models/workplace.glb')).scene;
       parent.add(room);
       room.updateMatrixWorld(true);
@@ -221,11 +217,10 @@ export const OBJECTS = [
       applyWallMaterials(room);
       applyFloorMaterial(room);
       dressSkirting(room);
-      // As `loadModel.js` does: the drawn shadows are the sketch look's only.
+      // As `loadModel.js` does.
       sketchWindow(room);
-      if (currentLook() === 'sketch') addRoomShadows(room);
-      else castWallShadows(room);
-      await addBlind(room);
+      castWallShadows(room);
+      await addCurtain(room);
       return room;
     },
   },

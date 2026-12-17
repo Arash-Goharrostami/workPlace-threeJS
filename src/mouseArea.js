@@ -192,7 +192,7 @@ async function loadMouse() {
   // Drawn in the sketch theme: the black shell and the darker base, flat and inked
   // only at their creases — a mouse is one smooth curve, and traced as it bends it
   // would carry a second outline inside the first.
-  sketchObject(root, STYLE.own, { creasesOnly: true });
+  sketchObject(root, STYLE.own);
 
   return root;
 }

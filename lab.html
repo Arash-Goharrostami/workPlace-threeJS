@@ -16,16 +16,6 @@
       html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
       #stage { display: flex; }
       #stage canvas { display: block; }
-      #stage canvas[hidden] { display: none; }
-      /* "Compare looks": which half is which. */
-      .look-label {
-        display: none; position: fixed; bottom: 12px; padding: 4px 10px; border-radius: 999px;
-        background: rgba(28, 30, 36, 0.78); color: #e8e9ec;
-        font: 12px/1.4 -apple-system, "Helvetica Neue", Helvetica, sans-serif;
-      }
-      #look-left { left: calc(25% - 30px); }
-      #look-right { left: calc(75% - 36px); }
-      body.comparing .look-label { display: block; }
       #panel {
         position: fixed; top: 12px; left: 12px; width: 240px;
         padding: 12px 14px; border-radius: 10px;
@@ -42,13 +32,9 @@
   </head>
   <body>
     <div id="stage"></div>
-    <div id="look-left" class="look-label">Sketch</div>
-    <div id="look-right" class="look-label">Paralives</div>
     <div id="panel">
       <h1>Object lab</h1>
       <select id="object" aria-label="Object"></select>
-      <label><input type="checkbox" id="compare" /> Compare looks</label>
-      <label><input type="checkbox" id="outline" checked /> Ink outline</label>
       <label><input type="checkbox" id="dark" /> Dark backdrop</label>
       <label><input type="checkbox" id="wireframe" /> Wireframe</label>
       <label><input type="checkbox" id="rotate" /> Auto-rotate</label>

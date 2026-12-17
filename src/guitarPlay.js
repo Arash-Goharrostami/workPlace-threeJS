@@ -230,6 +230,8 @@ export function setupGuitarPlay({ camera, canvas, guitar, sound, onRequest, onEx
   return {
     get active() { return active; },
     enter() {
+      // The checklist can enter during pointerup, before our own listener runs.
+      pressed = null;
       active = true;
       bar.element.hidden = false;
     },
@@ -255,7 +257,7 @@ export function setupGuitarPlay({ camera, canvas, guitar, sound, onRequest, onEx
       element.append(button);
       return button;
     });
-    element.classList.add('sketch');
+    element.classList.add('surface');
     element.setAttribute('role', 'group');
     element.setAttribute('aria-label', 'Chord');
     element.hidden = true;

@@ -67,11 +67,15 @@ const DENSE = window.devicePixelRatio >= 2;
  * `mid` starts a dense screen at 2× rather than 1.5×: on a 3× phone 1.5 is half the
  * screen's resolution before the adaptive loop has taken anything, and the loop is
  * there to bring it down if the phone cannot hold it.
+ *
+ * `bake` is the side of each baked shadow texture (`shadowBake.js`): 1024 over the
+ * floor is already finer than the key's 2048² map over the whole room, and low's 512²
+ * map is matched by 512.
  */
 const TIERS = {
-  low: { pixelRatio: 1, antialias: false, shadowMap: 512, text: 1 },
-  mid: { pixelRatio: DENSE ? 2 : 1.5, antialias: false, shadowMap: 1024, text: 1.5 },
-  high: { pixelRatio: 2, antialias: true, shadowMap: 2048, text: 2 },
+  low: { pixelRatio: 1, antialias: false, shadowMap: 512, text: 1, bake: 512 },
+  mid: { pixelRatio: DENSE ? 2 : 1.5, antialias: false, shadowMap: 1024, text: 1.5, bake: 1024 },
+  high: { pixelRatio: 2, antialias: true, shadowMap: 2048, text: 2, bake: 1024 },
 };
 
 /**
@@ -99,6 +103,9 @@ export const QUALITY = PHONE
   : TIERS[TIER];
 
 export const TEXT_SCALE = PHONE ? Math.min(QUALITY.text, PHONE_TEXT) : QUALITY.text;
+
+/** The baked shadows' texture side, or 0 for live shadows only: `?bake=0` compares the two. */
+export const BAKE_SIZE = new URLSearchParams(window.location.search).get('bake') === '0' ? 0 : QUALITY.bake;
 
 /** Frame budget the adaptive loop holds to, in ms (~42 fps), and the steps it takes. */
 const BUDGET_MS = 24;

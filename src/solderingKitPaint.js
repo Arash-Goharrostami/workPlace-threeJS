@@ -93,7 +93,7 @@ function panelPlane(geometry) {
 /**
  * The station's temperature readout: orange digits on a dark glass, on the upper left of
  * the front panel beside the knob, as on the source. Unlit, so it reads as lit both day
- * and night, and kept out of the night pass's ink (`hidesInk`).
+ * and night.
  */
 function addDisplay(mesh, plane) {
   const canvas = document.createElement('canvas');
@@ -117,7 +117,6 @@ function addDisplay(mesh, plane) {
     new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }),
   );
   display.name = 'Soldering_station_display';
-  display.userData.hidesInk = true;
   // Up the slope, and the panel's outward normal: the plane's own y and z.
   const up = new THREE.Vector3(0, PANEL_NORMAL.z, -PANEL_NORMAL.y);
   const side = new THREE.Vector3().crossVectors(up, PANEL_NORMAL);

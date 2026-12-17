@@ -24,7 +24,6 @@ BenQ_Screenbar_Halo	benqScreenbar
 BenQ_Screenbar_Halo_Remote	benqScreenbarRemote
 Blender_Mug_for_Blender	blenderMug
 Black_Computer_Chair_-_Mesh_Back_Support	officeChair
-Blind_curtain	blindCurtain
 Books_Set_1	booksSet1
 Cable_holder	cableHolder
 Chess_Set	chessSet
@@ -32,6 +31,7 @@ Composition_of_frames_for_wall_decoration	wallFrames
 Desk	desk
 Free_Wall_outlets_and_switches_pack	wallOutlets
 Holow_Knight	hollowKnight
+Laboratory_Oscilloscope_20MHz	oscilloscope
 Hornet	hornet
 Mac_Pro	macPro
 Paper_Tablet	paperTablet
@@ -44,7 +44,6 @@ USB-C_Charging_Cable_Type-C__Type-C	usbCable
 Wall_lamp	wallLamp
 low_poly_sticky_notes	stickyNotes
 Workplace	workplace
-candelabra	candle
 
 # From the WorkDesk3D asset pack, via `npm run apple`.
 apple-pencil	applePencil
@@ -60,3 +59,7 @@ pro-display-xdr	proDisplayXdr
 Apple_iPhone_15_Pro_Max_Black	iphone15ProMax
 Soldering_Kit_PCB	solderingKit
 Telescope_Saxon	telescope
+Digital_Multimeter_MT-4200	multimeter
+Receiver_Icom_R7000	radioReceiver
+Luxo_L-1P_Orange_Architects_Table_Lamp	deskLamp
+Amazon_Curtain_4	curtain
